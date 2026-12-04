@@ -1,0 +1,8 @@
+{
+  "name": "Folio — Client CRM & Knowledgebase",
+  "description": "A focused desktop client directory and knowledgebase workspace designed with a Blood Orange & Olive aesthetic and local-first open-source architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

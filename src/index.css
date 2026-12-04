@@ -1,0 +1,326 @@
+@import "tailwindcss";
+
+@theme {
+  --color-deep-olive: #343C2C;
+  --color-olive-green: #5D6B42;
+  --color-sage: #8D985D;
+  --color-blood-orange: #C65C3B;
+  --color-citrus-orange: #E88A5B;
+  --color-warm-sand: #F5E9D5;
+  --color-warm-canvas: #FAF9F5;
+  --color-surface: #FFFFFF;
+  --color-charcoal: #1F241D;
+  --color-muted-olive: #565E50;
+  --color-border-light: #E2E0D6;
+  --color-border-olive: #46503B;
+
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+    background-color: var(--color-warm-canvas);
+    color: var(--color-charcoal);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    outline-color: var(--color-blood-orange);
+  }
+
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle architectural scrollbars */
+.sidebar-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(245, 233, 213, 0.22);
+  border-radius: 3px;
+}
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 233, 213, 0.38);
+}
+
+.workspace-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.workspace-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.workspace-scroll::-webkit-scrollbar-thumb {
+  background: rgba(52, 60, 44, 0.18);
+  border-radius: 4px;
+}
+.workspace-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(52, 60, 44, 0.32);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* TipTap / ProseMirror distraction-free editorial styling */
+.folio-editor {
+  color: #1F241D;
+  font-size: 15px;
+  line-height: 1.7;
+  max-width: 72ch;
+}
+
+.folio-editor > * + * {
+  margin-top: 0.85em;
+}
+
+.folio-editor h1 {
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: #1F241D;
+  margin-top: 1.5em;
+}
+
+.folio-editor h2 {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: #1F241D;
+  margin-top: 1.35em;
+}
+
+.folio-editor h3 {
+  font-family: var(--font-display);
+  font-size: 1.075rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #343C2C;
+  margin-top: 1.2em;
+}
+
+.folio-editor > h1:first-child,
+.folio-editor > h2:first-child,
+.folio-editor > h3:first-child {
+  margin-top: 0;
+}
+
+.folio-editor ul:not([data-type="taskList"]) {
+  list-style-type: disc;
+  padding-left: 1.4rem;
+}
+
+.folio-editor ol {
+  list-style-type: decimal;
+  padding-left: 1.4rem;
+}
+
+.folio-editor li + li {
+  margin-top: 0.25rem;
+}
+
+.folio-editor ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+
+.folio-editor ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+}
+
+.folio-editor ul[data-type="taskList"] li > label {
+  flex: 0 0 auto;
+  margin-top: 0.28rem;
+  user-select: none;
+}
+
+.folio-editor ul[data-type="taskList"] li > label input[type="checkbox"] {
+  accent-color: #C65C3B;
+  height: 0.95rem;
+  width: 0.95rem;
+  cursor: pointer;
+}
+
+.folio-editor ul[data-type="taskList"] li[data-checked="true"] > div {
+  color: #6E7667;
+  text-decoration: line-through;
+}
+
+.folio-editor ul[data-type="taskList"] li > div {
+  flex: 1 1 auto;
+}
+
+.folio-editor pre {
+  background-color: #FAF9F5;
+  border: 1px solid #E2E0D6;
+  border-radius: 0.25rem;
+  padding: 0.85rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: #1F241D;
+  overflow-x: auto;
+}
+
+.folio-editor code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background-color: #F5E9D5;
+  color: #343C2C;
+  padding: 0.1em 0.35em;
+  border-radius: 0.2rem;
+}
+
+.folio-editor pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
+.folio-editor hr {
+  border: 0;
+  border-top: 1px solid #E2E0D6;
+  margin: 1.5rem 0;
+}
+
+.folio-editor img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1.25rem 0;
+  border-radius: 0.25rem;
+  border: 1px solid #E2E0D6;
+  cursor: zoom-in;
+}
+
+.folio-editor img.ProseMirror-selectednode {
+  outline: 2px solid #C65C3B;
+  outline-offset: 2px;
+}
+
+.folio-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: #8E9587;
+  pointer-events: none;
+  height: 0;
+}
+
+/* Clean Print-to-PDF layout for Document View */
+@media print {
+  @page {
+    size: auto;
+    margin: 18mm 16mm;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background-color: #FFFFFF !important;
+    color: #1F241D !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-document-shell,
+  .print-document-column,
+  .print-document-main,
+  .print-editor-root {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background-color: #FFFFFF !important;
+    padding: 0 !important;
+  }
+
+  .print-sheet-wrapper {
+    padding: 0 !important;
+  }
+
+  .print-document-sheet {
+    max-width: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+  }
+
+  .print-document-header {
+    padding: 0 0 1rem 0 !important;
+    border-bottom: 1px solid #D5D2C6 !important;
+  }
+
+  .print-document-body {
+    padding: 1.25rem 0 0 0 !important;
+  }
+
+  .folio-editor {
+    max-width: none !important;
+    min-height: 0 !important;
+    font-size: 11pt !important;
+    line-height: 1.6 !important;
+  }
+
+  .folio-editor h1,
+  .folio-editor h2,
+  .folio-editor h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .folio-editor pre,
+  .folio-editor img,
+  .folio-editor blockquote {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .folio-editor img {
+    max-height: 85vh;
+  }
+}
