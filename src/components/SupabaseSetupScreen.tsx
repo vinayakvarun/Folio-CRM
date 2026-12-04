@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { getSupabaseEnvReason } from '../services/supabaseClient';
 
-const ENV_SNIPPET = `VITE_SUPABASE_URL="https://your-project-ref.supabase.co"
-VITE_SUPABASE_ANON_KEY="your-supabase-anon-public-key"`;
+const ENV_SNIPPET = `VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+VITE_SUPABASE_ANON_KEY=your-supabase-anon-public-key`;
 
 const ADMIN_SQL_SNIPPET = `update public.profiles set role = 'admin' where email = 'you@company.com';`;
 
 export function SupabaseSetupScreen() {
   const [copiedBlock, setCopiedBlock] = useState<'env' | 'sql' | null>(null);
+  const envReason = getSupabaseEnvReason();
 
   const copyText = async (text: string, block: 'env' | 'sql') => {
     try {
@@ -58,17 +60,46 @@ export function SupabaseSetupScreen() {
               <h2 className="text-base font-semibold tracking-tight text-[#1F241D]">
                 Environment Configuration Required
               </h2>
-              <p className="mt-1.5 text-xs leading-6 text-[#565E50]">
-                Missing{' '}
-                <code className="rounded-xs bg-[#F5E9D5] px-1.5 py-0.5 font-mono text-[11px] text-[#343C2C]">
-                  VITE_SUPABASE_URL
-                </code>{' '}
-                or{' '}
-                <code className="rounded-xs bg-[#F5E9D5] px-1.5 py-0.5 font-mono text-[11px] text-[#343C2C]">
-                  VITE_SUPABASE_ANON_KEY
-                </code>{' '}
-                in your environment.
-              </p>
+              {envReason === 'swapped' ? (
+                <p
+                  role="alert"
+                  className="mt-2 rounded border border-[#C65C3B]/45 bg-[#F5E9D5] px-3 py-2 text-xs leading-6 text-[#8E3B21]"
+                >
+                  <code className="font-mono font-semibold">VITE_SUPABASE_URL</code>{' '}
+                  and{' '}
+                  <code className="font-mono font-semibold">
+                    VITE_SUPABASE_ANON_KEY
+                  </code>{' '}
+                  appear to be swapped. Set{' '}
+                  <code className="font-mono">VITE_SUPABASE_URL</code> to your{' '}
+                  <code className="font-mono">https://...supabase.co</code>{' '}
+                  Project URL and{' '}
+                  <code className="font-mono">VITE_SUPABASE_ANON_KEY</code> to
+                  your public anon/publishable key, then redeploy.
+                </p>
+              ) : envReason === 'invalid_url' ? (
+                <p
+                  role="alert"
+                  className="mt-2 rounded border border-[#C65C3B]/45 bg-[#F5E9D5] px-3 py-2 text-xs leading-6 text-[#8E3B21]"
+                >
+                  <code className="font-mono font-semibold">VITE_SUPABASE_URL</code>{' '}
+                  is not a valid <code className="font-mono">https://</code> URL.
+                  Check your Project URL in Supabase Settings &rarr; API and
+                  redeploy.
+                </p>
+              ) : (
+                <p className="mt-1.5 text-xs leading-6 text-[#565E50]">
+                  Missing{' '}
+                  <code className="rounded-xs bg-[#F5E9D5] px-1.5 py-0.5 font-mono text-[11px] text-[#343C2C]">
+                    VITE_SUPABASE_URL
+                  </code>{' '}
+                  or{' '}
+                  <code className="rounded-xs bg-[#F5E9D5] px-1.5 py-0.5 font-mono text-[11px] text-[#343C2C]">
+                    VITE_SUPABASE_ANON_KEY
+                  </code>{' '}
+                  in your environment.
+                </p>
+              )}
             </div>
 
             <ol className="divide-y divide-[#E2E0D6]">

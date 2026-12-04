@@ -33,25 +33,35 @@ const profilesById = new Map<string, UserProfile>([
   ],
 ]);
 
-test('parseSupabaseEnv validates real credentials and rejects missing or placeholder values', () => {
-  assert.equal(parseSupabaseEnv(undefined, undefined).configured, false);
+test('parseSupabaseEnv validates real credentials, strips quotes, and detects swapped values', () => {
+  assert.equal(parseSupabaseEnv(undefined, undefined).reason, 'missing');
   assert.equal(
     parseSupabaseEnv(
       'https://your-project-ref.supabase.co',
       'your-supabase-anon-public-key',
-    ).configured,
-    false,
+    ).reason,
+    'placeholder',
   );
   assert.equal(
-    parseSupabaseEnv('javascript:alert(1)', 'real-key-abc').configured,
-    false,
+    parseSupabaseEnv('javascript:alert(1)', 'real-key-abc').reason,
+    'invalid_url',
   );
-  const valid = parseSupabaseEnv(
-    'https://abcdefgh.supabase.co',
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test',
+  assert.equal(
+    parseSupabaseEnv(
+      'sb_publishable_example_key',
+      'https://abcdefgh.supabase.co',
+    ).reason,
+    'swapped',
   );
-  assert.equal(valid.configured, true);
-  assert.equal(valid.url, 'https://abcdefgh.supabase.co');
+
+  const quotedValid = parseSupabaseEnv(
+    '"https://abcdefgh.supabase.co"',
+    '"sb_publishable_example_key"',
+  );
+  assert.equal(quotedValid.configured, true);
+  assert.equal(quotedValid.reason, 'ok');
+  assert.equal(quotedValid.url, 'https://abcdefgh.supabase.co');
+  assert.equal(quotedValid.anonKey, 'sb_publishable_example_key');
 });
 
 test('canDeleteClient strictly restricts client deletion to admin role', () => {
