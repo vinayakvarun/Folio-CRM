@@ -1,4 +1,5 @@
 import type { Client, ClientReminder } from '../types/crm';
+import { INDIA_TIMEZONE } from './worldClockHelpers';
 
 export interface ReminderValidationErrors {
   title?: string;
@@ -12,8 +13,9 @@ export interface DueReminderAlert {
 }
 
 /**
- * Combines local HTML `<input type="date">` (`YYYY-MM-DD`) and
- * `<input type="time">` (`HH:MM`) into a valid ISO-8601 timestamp.
+ * Combines HTML `<input type="date">` (`YYYY-MM-DD`) and
+ * `<input type="time">` (`HH:MM`) in India Standard Time (`Asia/Kolkata`, UTC+05:30)
+ * into a valid UTC ISO-8601 timestamp so reminders align exactly with India time.
  */
 export function combineDateAndTimeToIso(
   dateStr: string,
@@ -38,18 +40,28 @@ export function combineDateAndTimeToIso(
     hours < 0 ||
     hours > 23 ||
     minutes < 0 ||
-    minutes > 59
+    minutes > 59 ||
+    seconds < 0 ||
+    seconds > 59
   ) {
     return null;
   }
 
-  const constructed = new Date(year, month - 1, day, hours, minutes, seconds, 0);
+  // Validate calendar date (rejects e.g. Feb 30)
+  const calendarCheck = new Date(Date.UTC(year, month - 1, day));
   if (
-    Number.isNaN(constructed.getTime()) ||
-    constructed.getFullYear() !== year ||
-    constructed.getMonth() !== month - 1 ||
-    constructed.getDate() !== day
+    calendarCheck.getUTCFullYear() !== year ||
+    calendarCheck.getUTCMonth() !== month - 1 ||
+    calendarCheck.getUTCDate() !== day
   ) {
+    return null;
+  }
+
+  const hh = String(hours).padStart(2, '0');
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+  const constructed = new Date(`${cleanDate}T${hh}:${mm}:${ss}+05:30`);
+  if (Number.isNaN(constructed.getTime())) {
     return null;
   }
 
@@ -178,29 +190,46 @@ export function formatReminderDateTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return 'Invalid time';
 
-  return new Intl.DateTimeFormat(undefined, {
+  const formatted = new Intl.DateTimeFormat('en-US', {
+    timeZone: INDIA_TIMEZONE,
     month: 'short',
     day: 'numeric',
     year: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    hour12: true,
   }).format(date);
+
+  return `${formatted} IST`;
 }
 
 /**
- * Formats a Date into default local HTML input values (`YYYY-MM-DD` and `HH:MM`).
+ * Formats a Date into default India Standard Time HTML input values (`YYYY-MM-DD` and `HH:MM`).
  */
 export function formatDateTimeInputDefaults(date: Date): {
   date: string;
   time: string;
 } {
-  const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, '0');
-  const dd = String(date.getDate()).padStart(2, '0');
-  const hh = String(date.getHours()).padStart(2, '0');
-  const min = String(date.getMinutes()).padStart(2, '0');
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: INDIA_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+
+  const map: Record<string, string> = {};
+  for (const part of parts) {
+    if (part.type !== 'literal') {
+      map[part.type] = part.value;
+    }
+  }
+
+  const hour = map.hour === '24' ? '00' : map.hour ?? '00';
   return {
-    date: `${yyyy}-${mm}-${dd}`,
-    time: `${hh}:${min}`,
+    date: `${map.year}-${map.month}-${map.day}`,
+    time: `${hour}:${map.minute ?? '00'}`,
   };
 }

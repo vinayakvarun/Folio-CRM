@@ -4,6 +4,8 @@ import {
   combineDateAndTimeToIso,
   computeSnoozeIso,
   findDueRemindersForUser,
+  formatDateTimeInputDefaults,
+  formatReminderDateTime,
   shouldUserHearReminder,
   validateReminderFields,
 } from './reminderHelpers';
@@ -38,7 +40,7 @@ const DUE_REMINDER: ClientReminder = {
   updatedAt: '2026-12-05T14:00:00.000Z',
 };
 
-test('validateReminderFields requires title, date, and time', () => {
+test('validateReminderFields requires title, date, and time and aligns with India time (IST)', () => {
   const missingAll = validateReminderFields('', '', '');
   assert.ok(missingAll.title);
   assert.ok(missingAll.date);
@@ -51,7 +53,15 @@ test('validateReminderFields requires title, date, and time', () => {
 
   const valid = validateReminderFields('Call client', '2026-12-06', '14:30');
   assert.deepEqual(valid, {});
-  assert.ok(combineDateAndTimeToIso('2026-12-06', '14:30'));
+  // 2:30 PM IST (UTC+05:30) === 09:00:00.000Z
+  const iso = combineDateAndTimeToIso('2026-12-06', '14:30');
+  assert.equal(iso, '2026-12-06T09:00:00.000Z');
+  assert.match(formatReminderDateTime(iso!), /2:30 PM IST$/);
+
+  const defaults = formatDateTimeInputDefaults(
+    new Date('2026-12-06T09:00:00.000Z'),
+  );
+  assert.deepEqual(defaults, { date: '2026-12-06', time: '14:30' });
 });
 
 test('shouldUserHearReminder alerts ONLY assigned team members when due', () => {

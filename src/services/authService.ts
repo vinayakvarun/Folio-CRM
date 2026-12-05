@@ -166,6 +166,30 @@ export const authService = {
     return map;
   },
 
+  async getUserClockSpace(): Promise<unknown | null> {
+    const supabase = getSupabaseClient();
+    if (!supabase) return null;
+
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user) return null;
+
+    const saved = data.user.user_metadata?.clock_space;
+    return Array.isArray(saved) ? saved : null;
+  },
+
+  async saveUserClockSpace(clocks: unknown[]): Promise<void> {
+    const supabase = getSupabaseClient();
+    if (!supabase) return;
+
+    await supabase.auth
+      .updateUser({
+        data: {
+          clock_space: clocks,
+        },
+      })
+      .catch(() => undefined);
+  },
+
   onAuthStateChange(
     callback: (profile: UserProfile | null) => void,
   ): () => void {

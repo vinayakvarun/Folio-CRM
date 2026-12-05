@@ -3,7 +3,9 @@ import {
   Bell,
   CalendarClock,
   Check,
+  Moon,
   RotateCcw,
+  Sun,
   Trash2,
   Users,
   Volume2,
@@ -22,6 +24,10 @@ import {
   validateReminderFields,
   type ReminderValidationErrors,
 } from '../utils/reminderHelpers';
+import {
+  DEFAULT_INDIA_CLOCK,
+  formatClockSnapshot,
+} from '../utils/worldClockHelpers';
 
 interface ClientRemindersTabProps {
   clientName: string;
@@ -57,6 +63,8 @@ export function ClientRemindersTab({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [jingleTested, setJingleTested] = useState(false);
+
+  const indiaNow = formatClockSnapshot(DEFAULT_INDIA_CLOCK, nowMs);
 
   const activeReminders = reminders
     .filter((r) => !r.completed)
@@ -177,13 +185,40 @@ export function ClientRemindersTab({
         noValidate
         className="rounded-md border border-[#E2E0D6] bg-white p-5"
       >
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-[#1F241D]">
-            Schedule Reminder
-          </h2>
-          <span className="text-xs text-[#6E7667]">
-            Anyone on the team can set a reminder for {clientName}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+            <h2 className="text-sm font-semibold text-[#1F241D]">
+              Schedule Reminder
+            </h2>
+            <span className="text-xs text-[#6E7667]">
+              Anyone on the team can set a reminder for {clientName}
+            </span>
+          </div>
+          <div
+            data-testid="reminders-india-clock"
+            className="inline-flex items-center gap-1.5 text-xs text-[#565E50]"
+            title="Reminders are scheduled in India Standard Time (IST)"
+          >
+            {indiaNow.isDaytime ? (
+              <Sun
+                className="h-3.5 w-3.5 shrink-0 text-[#C65C3B]"
+                aria-hidden="true"
+              />
+            ) : (
+              <Moon
+                className="h-3.5 w-3.5 shrink-0 text-[#5D6B42]"
+                aria-hidden="true"
+              />
+            )}
+            <span className="text-[#565E50]">India</span>
+            <span aria-hidden="true" className="text-[#D5D2C6]">
+              ·
+            </span>
+            <span className="font-mono text-xs font-medium tabular-nums text-[#1F241D]">
+              {indiaNow.timeShort}
+            </span>
+            <span className="font-mono text-[10px] text-[#6E7667]">IST</span>
+          </div>
         </div>
 
         {submitError && (
@@ -257,7 +292,7 @@ export function ClientRemindersTab({
               htmlFor="reminder-time-input"
               className="block text-xs font-medium text-[#343C2C]"
             >
-              Time <span className="text-[#C65C3B]">*</span>
+              Time (IST) <span className="text-[#C65C3B]">*</span>
             </label>
             <input
               id="reminder-time-input"

@@ -14,6 +14,7 @@ import { FolioLogo } from './components/FolioLogo';
 import { ReminderAlertPopup } from './components/ReminderAlertPopup';
 import { Sidebar } from './components/Sidebar';
 import { SupabaseSetupScreen } from './components/SupabaseSetupScreen';
+import { WorldClockSpace } from './components/WorldClockSpace';
 import { WorkspaceEmptyState } from './components/WorkspaceEmptyState';
 import { WorkspaceTopBar } from './components/WorkspaceTopBar';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
@@ -50,6 +51,15 @@ import {
   canDeleteClient,
   mergeRealtimeRecord,
 } from './utils/supabaseMappers';
+import {
+  addClockToSpace,
+  getDefaultClockSpace,
+  loadMemberClockSpace,
+  removeClockFromSpace,
+  sanitizeClockSpace,
+  saveMemberClockSpace,
+  type WorldClockCity,
+} from './utils/worldClockHelpers';
 
 type ClientModalState =
   | { open: false }
@@ -189,12 +199,42 @@ export default function App() {
     open: false,
   });
 
+  // Personal per-member Clock Space (up to 3 live world clocks, defaults to India IST)
+  const [memberClocks, setMemberClocks] = useState<WorldClockCity[]>(() =>
+    getDefaultClockSpace(),
+  );
+
   // Reminder clock & per-session acknowledgement tracking
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [acknowledgedReminderIds, setAcknowledgedReminderIds] = useState<
     Set<string>
   >(() => new Set());
   const chimedReminderIdsRef = useRef<Set<string>>(new Set());
+
+  // Load each member's personal Clock Space whenever the signed-in user changes
+  useEffect(() => {
+    if (!currentUser) {
+      setMemberClocks(getDefaultClockSpace());
+      return;
+    }
+
+    const localClocks = loadMemberClockSpace(currentUser.id);
+    setMemberClocks(localClocks);
+
+    if (!supabaseReady) return;
+    let active = true;
+    void authService.getUserClockSpace().then((remoteRaw) => {
+      if (!active || !remoteRaw) return;
+      const synced = saveMemberClockSpace(
+        currentUser.id,
+        sanitizeClockSpace(remoteRaw),
+      );
+      setMemberClocks(synced);
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id, supabaseReady]);
 
   // Prime Web Audio context on first user gesture so reminder jingle plays reliably
   useEffect(() => {
@@ -761,6 +801,26 @@ export default function App() {
     });
   };
 
+  const persistMemberClocks = (nextClocks: WorldClockCity[]) => {
+    const saved = saveMemberClockSpace(currentUser.id, nextClocks);
+    setMemberClocks(saved);
+    if (supabaseReady) {
+      void authService.saveUserClockSpace(saved);
+    }
+  };
+
+  const handleAddWorldClock = (city: WorldClockCity) => {
+    persistMemberClocks(addClockToSpace(memberClocks, city));
+  };
+
+  const handleRemoveWorldClock = (timeZone: string) => {
+    persistMemberClocks(removeClockFromSpace(memberClocks, timeZone));
+  };
+
+  const handleResetWorldClocks = () => {
+    persistMemberClocks(getDefaultClockSpace());
+  };
+
   const handleJumpToClient = (clientId: string, openNotesTab = false) => {
     void navigate(
       buildClientPath(clientId, openNotesTab ? 'notes' : 'documents'),
@@ -790,7 +850,16 @@ export default function App() {
           </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <WorldClockSpace
+            clocks={memberClocks}
+            nowMs={nowMs}
+            memberName={currentUser.fullName}
+            variant="mobile"
+            onAddClock={handleAddWorldClock}
+            onRemoveClock={handleRemoveWorldClock}
+            onResetDefault={handleResetWorldClocks}
+          />
           <button
             type="button"
             onClick={() => setCommandPaletteOpen(true)}
@@ -802,10 +871,10 @@ export default function App() {
           <button
             type="button"
             onClick={() => setClientModal({ open: true, mode: 'create' })}
-            className="inline-flex items-center gap-1 rounded bg-[#C65C3B] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#E88A5B] whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1 rounded bg-[#C65C3B] px-2.5 py-1.5 text-xs font-medium text-white hover:bg-[#E88A5B] whitespace-nowrap cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Add Client</span>
+            <span>Add</span>
           </button>
         </div>
       </div>
@@ -837,6 +906,12 @@ export default function App() {
           selectedClient={selectedClient}
           activeTab={activeTab}
           activeDocument={activeDocument}
+          nowMs={nowMs}
+          memberName={currentUser.fullName}
+          clocks={memberClocks}
+          onAddClock={handleAddWorldClock}
+          onRemoveClock={handleRemoveWorldClock}
+          onResetClocks={handleResetWorldClocks}
           onOpenSearch={() => setCommandPaletteOpen(true)}
           onExitDocument={() => {
             if (selectedClientId) {
