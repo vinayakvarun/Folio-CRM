@@ -60,7 +60,11 @@ export function WorkspaceTopBar({
               /
             </span>
             <span className="whitespace-nowrap text-[#565E50]">
-              {activeTab === 'documents' ? 'Documents' : 'Client Notes'}
+              {activeTab === 'documents'
+                ? 'Documents'
+                : activeTab === 'notes'
+                  ? 'Client Notes'
+                  : 'Reminders'}
             </span>
           </>
         )}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { authService } from '../services/authService';
 import type { UserProfile } from '../types/crm';
+import { FolioLogo } from './FolioLogo';
 
 interface AuthScreenProps {
   onAuthenticated: (profile: UserProfile) => void;
@@ -79,9 +80,12 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
       {/* Deep Olive Editorial Left Panel */}
       <aside className="flex flex-col justify-between border-b border-[#262C20] bg-[#343C2C] px-8 py-10 text-[#FAF9F5] lg:w-[380px] lg:shrink-0 lg:border-r lg:border-b-0 lg:px-10 lg:py-12">
         <div>
-          <span className="font-[var(--font-display)] text-lg font-semibold tracking-tight text-[#FAF9F5]">
-            Folio
-          </span>
+          <div className="flex items-center gap-2.5">
+            <FolioLogo size={32} />
+            <span className="font-[var(--font-display)] text-lg font-semibold tracking-tight text-[#FAF9F5]">
+              Folio
+            </span>
+          </div>
           <h1 className="mt-8 text-2xl font-semibold leading-snug tracking-tight text-[#FAF9F5] [text-wrap:balance]">
             Shared client directory and knowledgebase
           </h1>

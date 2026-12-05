@@ -22,6 +22,7 @@ import {
   ListOrdered,
   Minus,
   Printer,
+  Save,
   Trash2,
   X,
 } from 'lucide-react';
@@ -82,7 +83,9 @@ interface DocumentEditorProps {
   onDeleteDocument: (documentId: string) => Promise<void>;
 }
 
-type SaveStatus = 'saved' | 'saving' | 'error';
+export const AUTOSAVE_DEBOUNCE_MS = 20_000;
+
+type SaveStatus = 'saved' | 'pending' | 'saving' | 'error';
 
 interface DraftSnapshot {
   title: string;
@@ -179,7 +182,7 @@ export function DocumentEditor({
         ...patch,
       };
       dirtyRef.current = true;
-      setSaveStatus('saving');
+      setSaveStatus('pending');
       setSaveError(null);
 
       if (saveTimerRef.current !== null) {
@@ -188,14 +191,48 @@ export function DocumentEditor({
 
       saveTimerRef.current = window.setTimeout(() => {
         void commitSaveNow();
-      }, 450);
+      }, AUTOSAVE_DEBOUNCE_MS);
     },
     [commitSaveNow],
   );
 
-  // Flush unsaved edits cleanly on unmount or document switch
+  // Ctrl+S / Cmd+S instant manual save shortcut
   useEffect(() => {
+    const handleSaveShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        if (dirtyRef.current) {
+          void commitSaveNow();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleSaveShortcut);
+    return () => window.removeEventListener('keydown', handleSaveShortcut);
+  }, [commitSaveNow]);
+
+  // Flush unsaved edits cleanly on tab hide, window unload, unmount, or document switch
+  useEffect(() => {
+    const flushIfDirty = () => {
+      if (dirtyRef.current) {
+        void commitSaveNow();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (window.document.visibilityState === 'hidden') {
+        flushIfDirty();
+      }
+    };
+
+    window.addEventListener('beforeunload', flushIfDirty);
+    window.document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
+      window.removeEventListener('beforeunload', flushIfDirty);
+      window.document.removeEventListener(
+        'visibilitychange',
+        handleVisibilityChange,
+      );
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
       }
@@ -211,7 +248,7 @@ export function DocumentEditor({
         });
       }
     };
-  }, [doc.id]);
+  }, [doc.id, commitSaveNow]);
 
   const insertImageFiles = useCallback(
     async (
@@ -568,15 +605,15 @@ export function DocumentEditor({
           </button>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Subtle Save Status Indicator */}
+            {/* Subtle Save Status Indicator (20s pause debounce) */}
             <span
               role="status"
               aria-live="polite"
               data-testid="editor-save-status"
-              className={`font-mono text-[11px] tabular-nums ${
+              className={`font-mono text-[11px] tabular-nums whitespace-nowrap ${
                 saveStatus === 'error'
                   ? 'text-[#B24F31]'
-                  : saveStatus === 'saving'
+                  : saveStatus === 'saving' || saveStatus === 'pending'
                     ? 'text-[#C65C3B]'
                     : 'text-[#5D6B42]'
               }`}
@@ -585,10 +622,23 @@ export function DocumentEditor({
                 ? 'Uploading image...'
                 : saveStatus === 'saving'
                   ? 'Saving...'
-                  : saveStatus === 'error'
-                    ? 'Save failed'
-                    : 'Saved'}
+                  : saveStatus === 'pending'
+                    ? 'Unsaved · saves in 20s'
+                    : saveStatus === 'error'
+                      ? 'Save failed'
+                      : 'Saved'}
             </span>
+
+            <button
+              type="button"
+              onClick={() => void commitSaveNow()}
+              disabled={saveStatus === 'saved' || saveStatus === 'saving'}
+              title="Save immediately (Ctrl+S)"
+              className="inline-flex items-center gap-1.5 rounded bg-[#C65C3B] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#E88A5B] disabled:bg-[#E2E0D6] disabled:text-[#6E7667] transition-colors duration-150 whitespace-nowrap cursor-pointer disabled:cursor-default"
+            >
+              <Save className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Save</span>
+            </button>
 
             <select
               aria-label="Document category"

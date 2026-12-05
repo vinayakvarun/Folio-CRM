@@ -15,9 +15,13 @@ export function buildClientPath(
   tab: WorkspaceTab = 'documents',
 ): string {
   const encodedClient = encodeURIComponent(clientId);
-  return tab === 'notes'
-    ? `/clients/${encodedClient}/notes`
-    : `/clients/${encodedClient}`;
+  if (tab === 'notes') {
+    return `/clients/${encodedClient}/notes`;
+  }
+  if (tab === 'reminders') {
+    return `/clients/${encodedClient}/reminders`;
+  }
+  return `/clients/${encodedClient}`;
 }
 
 export function buildDocumentPath(
@@ -40,6 +44,7 @@ function safeDecodeSegment(segment: string): string {
  * - /
  * - /clients/:clientId
  * - /clients/:clientId/notes
+ * - /clients/:clientId/reminders
  * - /clients/:clientId/documents/:documentId
  */
 export function parseWorkspaceRoute(pathname: string): ParsedWorkspaceRoute {
@@ -60,6 +65,14 @@ export function parseWorkspaceRoute(pathname: string): ParsedWorkspaceRoute {
     return {
       clientId,
       tab: 'notes',
+      documentId: null,
+    };
+  }
+
+  if (segments[2] === 'reminders') {
+    return {
+      clientId,
+      tab: 'reminders',
       documentId: null,
     };
   }

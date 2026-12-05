@@ -1,20 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Menu, Plus, Search } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router';
 import { AuthScreen } from './components/AuthScreen';
 import { ClientHeader } from './components/ClientHeader';
 import { ClientModal } from './components/ClientModal';
 import { ClientNotesTab } from './components/ClientNotesTab';
+import { ClientRemindersTab } from './components/ClientRemindersTab';
+import { ClientTeamModal } from './components/ClientTeamModal';
 import { CommandPalette } from './components/CommandPalette';
 import { DocumentEditor } from './components/DocumentEditor';
 import { DocumentsTab } from './components/DocumentsTab';
+import { FolioLogo } from './components/FolioLogo';
+import { ReminderAlertPopup } from './components/ReminderAlertPopup';
 import { Sidebar } from './components/Sidebar';
 import { SupabaseSetupScreen } from './components/SupabaseSetupScreen';
 import { WorkspaceEmptyState } from './components/WorkspaceEmptyState';
 import { WorkspaceTopBar } from './components/WorkspaceTopBar';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { authService } from './services/authService';
-import { dataService } from './services/dataService';
+import { dataService, STORAGE_KEY } from './services/dataService';
 import {
   extractAssetIdsFromHtml,
   storageService,
@@ -26,6 +30,8 @@ import type {
   ClientDocumentInput,
   ClientInput,
   ClientNote,
+  ClientReminder,
+  ClientReminderInput,
   UserProfile,
   WorkspaceTab,
 } from './types/crm';
@@ -35,6 +41,11 @@ import {
   buildRootPath,
   parseWorkspaceRoute,
 } from './utils/hashRoutes';
+import { playReminderJingle, primeJingleAudio } from './utils/jinglePlayer';
+import {
+  computeSnoozeIso,
+  findDueRemindersForUser,
+} from './utils/reminderHelpers';
 import {
   canDeleteClient,
   mergeRealtimeRecord,
@@ -45,8 +56,99 @@ type ClientModalState =
   | { open: true; mode: 'create' }
   | { open: true; mode: 'edit'; client: Client };
 
+function isLocalPreviewAutostart(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('autostart') === '1';
+}
+
+function seedLocalPreviewWorkspaceIfEmpty(): UserProfile {
+  const adminUser: UserProfile = {
+    id: 'preview-admin-1',
+    fullName: 'Vinayak Varun',
+    email: 'vinayakvarun.online@gmail.com',
+    role: 'admin',
+  };
+  const memberUser: UserProfile = {
+    id: 'preview-member-2',
+    fullName: 'Elena Rostova',
+    email: 'elena@studio.example',
+    role: 'member',
+  };
+
+  try {
+    const existingRaw = window.localStorage.getItem(STORAGE_KEY);
+    if (!existingRaw) {
+      const now = new Date().toISOString();
+      const clientId = 'preview-client-1';
+      const initialStore = {
+        version: 1,
+        companyName: '',
+        teamProfiles: [adminUser, memberUser],
+        assignments: {
+          [clientId]: [adminUser.id],
+        },
+        clients: [
+          {
+            id: clientId,
+            name: 'Northstar Architecture',
+            status: 'Active',
+            industry: 'Industrial Design',
+            primaryContactName: 'Clara Vance',
+            contactEmail: 'clara@northstar.example',
+            tags: ['Retainer', 'Q4'],
+            createdBy: adminUser.id,
+            updatedBy: adminUser.id,
+            updatedByName: adminUser.fullName,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        documents: [
+          {
+            id: 'preview-doc-1',
+            clientId,
+            title: 'Q4 Brand Strategy Brief',
+            category: 'Brief',
+            status: 'In Review',
+            summary:
+              'Scope, milestones, and creative direction for the Q4 architecture rollout.',
+            tags: ['Strategy', 'Q4'],
+            content:
+              '<p>Scope, milestones, and creative direction for the Q4 architecture rollout.</p>',
+            createdBy: adminUser.id,
+            updatedBy: adminUser.id,
+            updatedByName: adminUser.fullName,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        notes: [
+          {
+            id: 'preview-note-1',
+            clientId,
+            body: 'Kickoff call completed. Client approved Blood Orange palette direction.',
+            authorName: adminUser.fullName,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        reminders: [],
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initialStore));
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+
+  return adminUser;
+}
+
 export default function App() {
   const supabaseReady = isSupabaseConfigured();
+  const previewAutostart = !supabaseReady && isLocalPreviewAutostart();
+  const workspaceReady = supabaseReady || previewAutostart;
+
   const isOnline = useOnlineStatus();
   const location = useLocation();
   const navigate = useNavigate();
@@ -60,11 +162,20 @@ export default function App() {
   const activeDocumentId = route.documentId;
 
   const [authChecking, setAuthChecking] = useState(supabaseReady);
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() =>
+    previewAutostart ? seedLocalPreviewWorkspaceIfEmpty() : null,
+  );
+
+  const [companyName, setCompanyName] = useState('');
+  const [teamProfiles, setTeamProfiles] = useState<UserProfile[]>([]);
+  const [assignmentsByClient, setAssignmentsByClient] = useState<
+    Record<string, string[]>
+  >({});
 
   const [clients, setClients] = useState<Client[]>([]);
   const [allDocuments, setAllDocuments] = useState<ClientDocument[]>([]);
   const [allNotes, setAllNotes] = useState<ClientNote[]>([]);
+  const [allReminders, setAllReminders] = useState<ClientReminder[]>([]);
   const [workspaceBootLoading, setWorkspaceBootLoading] = useState(false);
   const [appError, setAppError] = useState<string | null>(null);
 
@@ -72,10 +183,45 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [assignTeamModalOpen, setAssignTeamModalOpen] = useState(false);
 
   const [clientModal, setClientModal] = useState<ClientModalState>({
     open: false,
   });
+
+  // Reminder clock & per-session acknowledgement tracking
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [acknowledgedReminderIds, setAcknowledgedReminderIds] = useState<
+    Set<string>
+  >(() => new Set());
+  const chimedReminderIdsRef = useRef<Set<string>>(new Set());
+
+  // Prime Web Audio context on first user gesture so reminder jingle plays reliably
+  useEffect(() => {
+    const unlock = () => primeJingleAudio();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  // Tick every 1 second while signed in so reminders trigger promptly at their scheduled time
+  useEffect(() => {
+    if (!currentUser) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [currentUser]);
+
+  // Sync window title with custom company name
+  useEffect(() => {
+    document.title = companyName
+      ? `${companyName} · Folio — Client CRM & Knowledgebase`
+      : 'Folio — Client CRM & Knowledgebase';
+  }, [companyName]);
 
   // 1. Check Supabase Auth session and listen for sign-in / sign-out transitions
   useEffect(() => {
@@ -101,6 +247,9 @@ export default function App() {
         setClients([]);
         setAllDocuments([]);
         setAllNotes([]);
+        setAllReminders([]);
+        setAssignmentsByClient({});
+        setTeamProfiles([]);
         void navigate(buildRootPath(), { replace: true });
       }
     });
@@ -136,6 +285,31 @@ export default function App() {
     [allNotes, selectedClientId],
   );
 
+  const clientReminders = useMemo(
+    () =>
+      selectedClientId
+        ? allReminders
+            .filter((rem) => rem.clientId === selectedClientId)
+            .sort((a, b) => a.remindAt.localeCompare(b.remindAt))
+        : [],
+    [allReminders, selectedClientId],
+  );
+
+  const activeClientRemindersCount = useMemo(
+    () => clientReminders.filter((rem) => !rem.completed).length,
+    [clientReminders],
+  );
+
+  const selectedClientAssignedIds = useMemo(
+    () => (selectedClientId ? assignmentsByClient[selectedClientId] ?? [] : []),
+    [assignmentsByClient, selectedClientId],
+  );
+
+  const selectedClientAssignedMembers = useMemo(() => {
+    const idSet = new Set(selectedClientAssignedIds);
+    return teamProfiles.filter((member) => idSet.has(member.id));
+  }, [teamProfiles, selectedClientAssignedIds]);
+
   const activeDocument = useMemo(
     () =>
       activeDocumentId
@@ -144,18 +318,70 @@ export default function App() {
     [allDocuments, activeDocumentId],
   );
 
+  // Due reminders strictly filtered to clients assigned to the currently signed-in user
+  const dueAlerts = useMemo(
+    () =>
+      findDueRemindersForUser({
+        userId: currentUser?.id,
+        clients,
+        reminders: allReminders,
+        assignmentsByClient,
+        nowMs,
+        acknowledgedIds: acknowledgedReminderIds,
+      }),
+    [
+      currentUser?.id,
+      clients,
+      allReminders,
+      assignmentsByClient,
+      nowMs,
+      acknowledgedReminderIds,
+    ],
+  );
+
+  // Play the jingle automatically whenever a newly due reminder arrives for this assigned user
+  useEffect(() => {
+    if (dueAlerts.length === 0) return;
+    let shouldPlay = false;
+    for (const alert of dueAlerts) {
+      if (!chimedReminderIdsRef.current.has(alert.reminder.id)) {
+        chimedReminderIdsRef.current.add(alert.reminder.id);
+        shouldPlay = true;
+      }
+    }
+    if (shouldPlay) {
+      playReminderJingle();
+    }
+  }, [dueAlerts]);
+
   const loadWorkspaceData = useCallback(async () => {
     setWorkspaceBootLoading(true);
     setAppError(null);
     try {
-      const [clientList, docsList, notesList] = await Promise.all([
+      const [
+        clientList,
+        docsList,
+        notesList,
+        settings,
+        profiles,
+        assignments,
+        remindersList,
+      ] = await Promise.all([
         dataService.listClients(),
         dataService.listAllDocuments(),
         dataService.listAllNotes(),
+        dataService.getWorkspaceSettings(),
+        dataService.listTeamProfiles(),
+        dataService.listAllClientAssignments(),
+        dataService.listAllReminders(),
       ]);
       setClients(clientList);
       setAllDocuments(docsList);
       setAllNotes(notesList);
+      setCompanyName(settings.companyName);
+      setTeamProfiles(profiles);
+      setAssignmentsByClient(assignments);
+      setAllReminders(remindersList);
     } catch (err) {
       setAppError(
         err instanceof Error ? err.message : 'Unable to load workspace data.',
@@ -208,7 +434,7 @@ export default function App() {
 
   // 2. Load workspace data & subscribe to Supabase Realtime once authenticated
   useEffect(() => {
-    if (!supabaseReady || !currentUser) return;
+    if (!workspaceReady || !currentUser) return;
 
     dataService.setCurrentUser?.(currentUser);
     void loadWorkspaceData();
@@ -224,6 +450,9 @@ export default function App() {
           setAllNotes((prev) => prev.filter((n) => n.clientId !== targetId));
           setAllDocuments((prev) =>
             prev.filter((d) => d.clientId !== targetId),
+          );
+          setAllReminders((prev) =>
+            prev.filter((r) => r.clientId !== targetId),
           );
           return;
         }
@@ -250,16 +479,39 @@ export default function App() {
         if (!doc) return;
         setAllDocuments((prev) => mergeRealtimeRecord(prev, eventType, doc));
       },
+      onWorkspaceSettingsChange: (settings) => {
+        setCompanyName(settings.companyName);
+      },
+      onAssignmentsChange: () => {
+        void dataService
+          .listAllClientAssignments()
+          .then((next) => setAssignmentsByClient(next))
+          .catch(() => undefined);
+      },
+      onReminderChange: (eventType, reminder, deletedId) => {
+        if (eventType === 'DELETE') {
+          const targetId = deletedId ?? reminder?.id;
+          if (!targetId) return;
+          setAllReminders((prev) =>
+            mergeRealtimeRecord(prev, 'DELETE', null, targetId),
+          );
+          return;
+        }
+        if (!reminder) return;
+        setAllReminders((prev) =>
+          mergeRealtimeRecord(prev, eventType, reminder),
+        );
+      },
     });
 
     return () => {
       unsubscribe?.();
     };
-  }, [supabaseReady, currentUser, loadWorkspaceData]);
+  }, [workspaceReady, currentUser, loadWorkspaceData]);
 
   // Global Ctrl+K / Cmd+K shortcut for Command Palette
   useEffect(() => {
-    if (!supabaseReady || !currentUser) return;
+    if (!workspaceReady || !currentUser) return;
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
@@ -268,10 +520,10 @@ export default function App() {
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [supabaseReady, currentUser]);
+  }, [workspaceReady, currentUser]);
 
   // Gate 1: Clear Setup Instruction Screen if Supabase env vars are missing
-  if (!supabaseReady) {
+  if (!workspaceReady) {
     return <SupabaseSetupScreen />;
   }
 
@@ -296,6 +548,8 @@ export default function App() {
     );
   }
 
+  const isAdmin = currentUser.role === 'admin';
+
   const handleSignOut = async () => {
     setAppError(null);
     try {
@@ -306,6 +560,18 @@ export default function App() {
     } catch (err) {
       setAppError(
         err instanceof Error ? err.message : 'Unable to log out right now.',
+      );
+    }
+  };
+
+  const handleUpdateCompanyName = async (nextName: string) => {
+    setAppError(null);
+    try {
+      const updated = await dataService.updateCompanyName(nextName);
+      setCompanyName(updated.companyName);
+    } catch (err) {
+      setAppError(
+        err instanceof Error ? err.message : 'Unable to save company name.',
       );
     }
   };
@@ -339,6 +605,12 @@ export default function App() {
 
     setAllDocuments((prev) => prev.filter((doc) => doc.clientId !== clientId));
     setAllNotes((prev) => prev.filter((note) => note.clientId !== clientId));
+    setAllReminders((prev) => prev.filter((rem) => rem.clientId !== clientId));
+    setAssignmentsByClient((prev) => {
+      const next = { ...prev };
+      delete next[clientId];
+      return next;
+    });
 
     const remaining = clients.filter((item) => item.id !== clientId);
     setClients(remaining);
@@ -356,6 +628,17 @@ export default function App() {
         storageService.deleteImage(assetId).catch(() => undefined),
       ),
     );
+  };
+
+  const handleSaveTeamAssignments = async (
+    clientId: string,
+    userIds: string[],
+  ) => {
+    const saved = await dataService.setClientAssignments(clientId, userIds);
+    setAssignmentsByClient((prev) => ({
+      ...prev,
+      [clientId]: saved,
+    }));
   };
 
   const handleCreateNewDocument = async () => {
@@ -427,8 +710,61 @@ export default function App() {
     setAllNotes((prev) => prev.filter((note) => note.id !== noteId));
   };
 
+  const handleCreateReminder = async (input: ClientReminderInput) => {
+    if (!selectedClient) return;
+    const created = await dataService.createReminder(selectedClient.id, input);
+    setAllReminders((prev) => mergeRealtimeRecord(prev, 'INSERT', created));
+    setNowMs(Date.now());
+  };
+
+  const handleToggleReminderComplete = async (
+    reminderId: string,
+    completed: boolean,
+  ) => {
+    const updated = await dataService.updateReminder(reminderId, { completed });
+    setAllReminders((prev) => mergeRealtimeRecord(prev, 'UPDATE', updated));
+    if (!completed) {
+      chimedReminderIdsRef.current.delete(reminderId);
+      setAcknowledgedReminderIds((prev) => {
+        const next = new Set(prev);
+        next.delete(reminderId);
+        return next;
+      });
+    }
+  };
+
+  const handleSnoozeReminder = async (reminderId: string, minutes: number) => {
+    const nextIso = computeSnoozeIso(Date.now(), minutes);
+    const updated = await dataService.updateReminder(reminderId, {
+      remindAt: nextIso,
+      completed: false,
+    });
+    setAllReminders((prev) => mergeRealtimeRecord(prev, 'UPDATE', updated));
+    chimedReminderIdsRef.current.delete(reminderId);
+    setAcknowledgedReminderIds((prev) => {
+      const next = new Set(prev);
+      next.delete(reminderId);
+      return next;
+    });
+  };
+
+  const handleDeleteReminder = async (reminderId: string) => {
+    await dataService.deleteReminder(reminderId);
+    setAllReminders((prev) => prev.filter((rem) => rem.id !== reminderId));
+  };
+
+  const handleDismissReminderPopup = (reminderId: string) => {
+    setAcknowledgedReminderIds((prev) => {
+      const next = new Set(prev);
+      next.add(reminderId);
+      return next;
+    });
+  };
+
   const handleJumpToClient = (clientId: string, openNotesTab = false) => {
-    void navigate(buildClientPath(clientId, openNotesTab ? 'notes' : 'documents'));
+    void navigate(
+      buildClientPath(clientId, openNotesTab ? 'notes' : 'documents'),
+    );
   };
 
   const handleJumpToDocument = (clientId: string, documentId: string) => {
@@ -439,21 +775,22 @@ export default function App() {
     <div className="print-document-shell flex h-screen w-full flex-col overflow-hidden bg-[#FAF9F5] text-[#1F241D] md:flex-row">
       {/* Mobile Top Bar (48px) */}
       <div className="no-print flex h-12 shrink-0 items-center justify-between border-b border-[#262C20] bg-[#343C2C] px-3 text-[#FAF9F5] md:hidden">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Open navigation menu"
-            className="flex h-9 w-9 items-center justify-center rounded text-[#E5E7DF] hover:bg-[#414B37] cursor-pointer"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded text-[#E5E7DF] hover:bg-[#414B37] cursor-pointer"
           >
             <Menu className="h-4 w-4" aria-hidden="true" />
           </button>
-          <span className="font-[var(--font-display)] text-sm font-semibold tracking-tight">
-            Folio
+          <FolioLogo size={22} className="shrink-0" />
+          <span className="truncate font-[var(--font-display)] text-sm font-bold tracking-tight">
+            {companyName || 'Folio'}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setCommandPaletteOpen(true)}
@@ -473,7 +810,7 @@ export default function App() {
         </div>
       </div>
 
-      {/* Collapsible Left Sidebar with Online/Offline Status, User & Logout */}
+      {/* Collapsible Left Sidebar with Bold Company Name, Isometric Orange Logo, Status & Logout */}
       <Sidebar
         clients={clients}
         selectedClientId={selectedClientId}
@@ -482,6 +819,8 @@ export default function App() {
         mobileOpen={mobileMenuOpen}
         isOnline={isOnline}
         currentUser={currentUser}
+        companyName={companyName}
+        onUpdateCompanyName={handleUpdateCompanyName}
         onSearchChange={setSearchQuery}
         onSelectClient={(id) => {
           void navigate(buildClientPath(id, 'documents'));
@@ -543,6 +882,9 @@ export default function App() {
                 activeTab={activeTab}
                 documentsCount={clientDocuments.length}
                 notesCount={clientNotes.length}
+                remindersCount={activeClientRemindersCount}
+                assignedMembers={selectedClientAssignedMembers}
+                isAdmin={isAdmin}
                 onTabChange={(nextTab) =>
                   void navigate(buildClientPath(selectedClient.id, nextTab))
                 }
@@ -553,6 +895,7 @@ export default function App() {
                     client: selectedClient,
                   })
                 }
+                onAssignTeam={() => setAssignTeamModalOpen(true)}
               />
 
               {activeTab === 'documents' ? (
@@ -566,7 +909,7 @@ export default function App() {
                   }
                   onDeleteDocument={handleDeleteDocument}
                 />
-              ) : (
+              ) : activeTab === 'notes' ? (
                 <ClientNotesTab
                   clientName={selectedClient.name}
                   notes={clientNotes}
@@ -574,6 +917,18 @@ export default function App() {
                   onCreateNote={handleCreateNote}
                   onUpdateNote={handleUpdateNote}
                   onDeleteNote={handleDeleteNote}
+                />
+              ) : (
+                <ClientRemindersTab
+                  clientName={selectedClient.name}
+                  reminders={clientReminders}
+                  assignedMembers={selectedClientAssignedMembers}
+                  isAdmin={isAdmin}
+                  nowMs={nowMs}
+                  onCreateReminder={handleCreateReminder}
+                  onToggleComplete={handleToggleReminderComplete}
+                  onDeleteReminder={handleDeleteReminder}
+                  onOpenAssignTeam={() => setAssignTeamModalOpen(true)}
                 />
               )}
             </div>
@@ -597,6 +952,17 @@ export default function App() {
         />
       )}
 
+      {/* Admin Client-Team Assignment Modal */}
+      {assignTeamModalOpen && selectedClient && isAdmin && (
+        <ClientTeamModal
+          client={selectedClient}
+          teamProfiles={teamProfiles}
+          initialAssignedIds={selectedClientAssignedIds}
+          onClose={() => setAssignTeamModalOpen(false)}
+          onSave={handleSaveTeamAssignments}
+        />
+      )}
+
       {/* Global Ctrl+K Command Palette */}
       {commandPaletteOpen && (
         <CommandPalette
@@ -608,6 +974,17 @@ export default function App() {
           onSelectDocument={handleJumpToDocument}
         />
       )}
+
+      {/* In-Screen Reminder Jingle Alert Popup (Strictly only for assigned team members) */}
+      <ReminderAlertPopup
+        dueAlerts={dueAlerts}
+        onComplete={(id) => handleToggleReminderComplete(id, true)}
+        onSnooze={handleSnoozeReminder}
+        onDismiss={handleDismissReminderPopup}
+        onOpenClient={(clientId) =>
+          void navigate(buildClientPath(clientId, 'reminders'))
+        }
+      />
     </div>
   );
 }

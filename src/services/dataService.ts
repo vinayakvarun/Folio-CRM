@@ -5,7 +5,10 @@ import type {
   ClientDocumentInput,
   ClientInput,
   ClientNote,
+  ClientReminder,
+  ClientReminderInput,
   UserProfile,
+  WorkspaceSettings,
 } from '../types/crm';
 import {
   normalizeTags,
@@ -48,6 +51,13 @@ export interface RealtimeSubscriptionHandlers {
     document: ClientDocument | null,
     deletedId?: string,
   ) => void;
+  onWorkspaceSettingsChange?: (settings: WorkspaceSettings) => void;
+  onAssignmentsChange?: () => void;
+  onReminderChange?: (
+    eventType: RealtimeEventType,
+    reminder: ClientReminder | null,
+    deletedId?: string,
+  ) => void;
 }
 
 /**
@@ -83,6 +93,26 @@ export interface DataService {
   updateNote(id: string, body: string): Promise<ClientNote>;
   deleteNote(id: string): Promise<void>;
 
+  getWorkspaceSettings(): Promise<WorkspaceSettings>;
+  updateCompanyName(companyName: string): Promise<WorkspaceSettings>;
+
+  listTeamProfiles(): Promise<UserProfile[]>;
+  listAllClientAssignments(): Promise<Record<string, string[]>>;
+  setClientAssignments(clientId: string, userIds: string[]): Promise<string[]>;
+
+  listAllReminders(): Promise<ClientReminder[]>;
+  createReminder(
+    clientId: string,
+    input: ClientReminderInput,
+  ): Promise<ClientReminder>;
+  updateReminder(
+    id: string,
+    patch: Partial<
+      Pick<ClientReminder, 'title' | 'note' | 'remindAt' | 'completed'>
+    >,
+  ): Promise<ClientReminder>;
+  deleteReminder(id: string): Promise<void>;
+
   subscribeToChanges?(handlers: RealtimeSubscriptionHandlers): () => void;
 }
 
@@ -91,6 +121,10 @@ interface LocalStoreSchemaV1 {
   clients: Client[];
   documents: ClientDocument[];
   notes: ClientNote[];
+  companyName?: string;
+  teamProfiles?: UserProfile[];
+  assignments?: Record<string, string[]>;
+  reminders?: ClientReminder[];
 }
 
 export const STORAGE_KEY = 'folio_crm_store_v1';
@@ -101,6 +135,10 @@ function createEmptyStore(): LocalStoreSchemaV1 {
     clients: [],
     documents: [],
     notes: [],
+    companyName: '',
+    teamProfiles: [],
+    assignments: {},
+    reminders: [],
   };
 }
 
@@ -173,6 +211,16 @@ function readStore(storage: StorageLike): LocalStoreSchemaV1 {
         clients: parsed.clients,
         documents: parsed.documents.map((doc) => normalizeStoredDocument(doc)),
         notes: parsed.notes,
+        companyName:
+          typeof parsed.companyName === 'string' ? parsed.companyName : '',
+        teamProfiles: Array.isArray(parsed.teamProfiles)
+          ? parsed.teamProfiles
+          : [],
+        assignments:
+          parsed.assignments && typeof parsed.assignments === 'object'
+            ? parsed.assignments
+            : {},
+        reminders: Array.isArray(parsed.reminders) ? parsed.reminders : [],
       };
     }
   } catch {
@@ -273,6 +321,14 @@ export function createLocalStorageDataService(
       store.clients = store.clients.filter((client) => client.id !== id);
       store.documents = store.documents.filter((doc) => doc.clientId !== id);
       store.notes = store.notes.filter((note) => note.clientId !== id);
+      store.reminders = (store.reminders ?? []).filter(
+        (rem) => rem.clientId !== id,
+      );
+      if (store.assignments && id in store.assignments) {
+        const nextAssignments = { ...store.assignments };
+        delete nextAssignments[id];
+        store.assignments = nextAssignments;
+      }
       writeStore(storage, store);
     },
 
@@ -448,6 +504,132 @@ export function createLocalStorageDataService(
     async deleteNote(id: string): Promise<void> {
       const store = readStore(storage);
       store.notes = store.notes.filter((note) => note.id !== id);
+      writeStore(storage, store);
+    },
+
+    async getWorkspaceSettings(): Promise<WorkspaceSettings> {
+      const store = readStore(storage);
+      return { companyName: (store.companyName ?? '').trim() };
+    },
+
+    async updateCompanyName(companyName: string): Promise<WorkspaceSettings> {
+      const store = readStore(storage);
+      const clean = companyName.trim().slice(0, 80);
+      store.companyName = clean;
+      writeStore(storage, store);
+      return { companyName: clean };
+    },
+
+    async listTeamProfiles(): Promise<UserProfile[]> {
+      const store = readStore(storage);
+      const profiles = [...(store.teamProfiles ?? [])];
+      if (activeUser && !profiles.some((p) => p.id === activeUser?.id)) {
+        profiles.unshift(activeUser);
+      }
+      return profiles.sort((a, b) => a.fullName.localeCompare(b.fullName));
+    },
+
+    async listAllClientAssignments(): Promise<Record<string, string[]>> {
+      const store = readStore(storage);
+      const result: Record<string, string[]> = {};
+      for (const [clientId, ids] of Object.entries(store.assignments ?? {})) {
+        result[clientId] = Array.isArray(ids) ? [...ids] : [];
+      }
+      return result;
+    },
+
+    async setClientAssignments(
+      clientId: string,
+      userIds: string[],
+    ): Promise<string[]> {
+      if (activeUser && activeUser.role !== 'admin') {
+        throw new Error('Only administrators can assign team members to clients.');
+      }
+      const store = readStore(storage);
+      const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
+      store.assignments = {
+        ...(store.assignments ?? {}),
+        [clientId]: uniqueIds,
+      };
+      writeStore(storage, store);
+      return uniqueIds;
+    },
+
+    async listAllReminders(): Promise<ClientReminder[]> {
+      const store = readStore(storage);
+      return [...(store.reminders ?? [])].sort((a, b) =>
+        a.remindAt.localeCompare(b.remindAt),
+      );
+    },
+
+    async createReminder(
+      clientId: string,
+      input: ClientReminderInput,
+    ): Promise<ClientReminder> {
+      const title = input.title.trim();
+      if (!title) {
+        throw new Error('Reminder title is required.');
+      }
+      if (!input.remindAt || Number.isNaN(Date.parse(input.remindAt))) {
+        throw new Error('A valid reminder date and time are required.');
+      }
+
+      const store = readStore(storage);
+      const now = new Date().toISOString();
+      const created: ClientReminder = {
+        id: createId(),
+        clientId,
+        title,
+        note: input.note.trim(),
+        remindAt: new Date(input.remindAt).toISOString(),
+        completed: false,
+        createdBy: activeUser?.id ?? null,
+        createdByName: activeUser?.fullName ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      store.reminders = [...(store.reminders ?? []), created];
+      writeStore(storage, store);
+      return { ...created };
+    },
+
+    async updateReminder(
+      id: string,
+      patch: Partial<
+        Pick<ClientReminder, 'title' | 'note' | 'remindAt' | 'completed'>
+      >,
+    ): Promise<ClientReminder> {
+      const store = readStore(storage);
+      const reminders = [...(store.reminders ?? [])];
+      const idx = reminders.findIndex((r) => r.id === id);
+      if (idx === -1) {
+        throw new Error(`Reminder not found: ${id}`);
+      }
+      const existing = reminders[idx];
+      const updated: ClientReminder = {
+        ...existing,
+        title:
+          patch.title !== undefined
+            ? patch.title.trim() || existing.title
+            : existing.title,
+        note: patch.note !== undefined ? patch.note.trim() : existing.note,
+        remindAt:
+          patch.remindAt !== undefined
+            ? new Date(patch.remindAt).toISOString()
+            : existing.remindAt,
+        completed:
+          patch.completed !== undefined ? patch.completed : existing.completed,
+        updatedAt: new Date().toISOString(),
+      };
+      reminders[idx] = updated;
+      store.reminders = reminders;
+      writeStore(storage, store);
+      return { ...updated };
+    },
+
+    async deleteReminder(id: string): Promise<void> {
+      const store = readStore(storage);
+      store.reminders = (store.reminders ?? []).filter((r) => r.id !== id);
       writeStore(storage, store);
     },
   };
@@ -978,6 +1160,331 @@ export function createSupabaseDataService(
       }
     },
 
+    async getWorkspaceSettings(): Promise<WorkspaceSettings> {
+      const localFallback = createLocalStorageDataService();
+      const { data, error } = await supabase
+        .from('workspace_settings')
+        .select('company_name')
+        .eq('id', 'default')
+        .maybeSingle();
+
+      if (error) {
+        return localFallback.getWorkspaceSettings();
+      }
+      const name =
+        typeof (data as { company_name?: string } | null)?.company_name ===
+        'string'
+          ? (data as { company_name: string }).company_name.trim()
+          : '';
+      await localFallback.updateCompanyName(name);
+      return { companyName: name };
+    },
+
+    async updateCompanyName(companyName: string): Promise<WorkspaceSettings> {
+      const clean = companyName.trim().slice(0, 80);
+      const localFallback = createLocalStorageDataService();
+      await localFallback.updateCompanyName(clean);
+
+      const userId = await getActiveUserId();
+      const { error } = await supabase.from('workspace_settings').upsert(
+        {
+          id: 'default',
+          company_name: clean,
+          updated_by: userId,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' },
+      );
+
+      if (error) {
+        const msg = error.message.toLowerCase();
+        if (
+          error.code === '42P01' ||
+          error.code === 'PGRST205' ||
+          msg.includes('workspace_settings')
+        ) {
+          return { companyName: clean };
+        }
+        throw new Error(error.message);
+      }
+
+      return { companyName: clean };
+    },
+
+    async listTeamProfiles(): Promise<UserProfile[]> {
+      await refreshProfiles();
+      return Array.from(profilesCache.values()).sort((a, b) =>
+        a.fullName.localeCompare(b.fullName),
+      );
+    },
+
+    async listAllClientAssignments(): Promise<Record<string, string[]>> {
+      const localFallback = createLocalStorageDataService();
+      const { data, error } = await supabase
+        .from('client_assignments')
+        .select('client_id, user_id');
+
+      if (error) {
+        return localFallback.listAllClientAssignments();
+      }
+
+      const grouped: Record<string, string[]> = {};
+      for (const row of (data ?? []) as Array<{
+        client_id: string;
+        user_id: string;
+      }>) {
+        if (!grouped[row.client_id]) {
+          grouped[row.client_id] = [];
+        }
+        if (!grouped[row.client_id].includes(row.user_id)) {
+          grouped[row.client_id].push(row.user_id);
+        }
+      }
+      return grouped;
+    },
+
+    async setClientAssignments(
+      clientId: string,
+      userIds: string[],
+    ): Promise<string[]> {
+      if (activeUser && activeUser.role !== 'admin') {
+        throw new Error('Only administrators can assign team members to clients.');
+      }
+
+      const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
+      const localFallback = createLocalStorageDataService();
+      localFallback.setCurrentUser?.(activeUser);
+
+      const { error: deleteErr } = await supabase
+        .from('client_assignments')
+        .delete()
+        .eq('client_id', clientId);
+
+      if (deleteErr) {
+        const msg = deleteErr.message.toLowerCase();
+        if (
+          deleteErr.code === '42P01' ||
+          deleteErr.code === 'PGRST205' ||
+          msg.includes('client_assignments')
+        ) {
+          return localFallback.setClientAssignments(clientId, uniqueIds);
+        }
+        throw new Error(deleteErr.message);
+      }
+
+      if (uniqueIds.length > 0) {
+        const userId = await getActiveUserId();
+        const { error: insertErr } = await supabase
+          .from('client_assignments')
+          .insert(
+            uniqueIds.map((uid) => ({
+              client_id: clientId,
+              user_id: uid,
+              assigned_by: userId,
+            })),
+          );
+        if (insertErr) {
+          throw new Error(insertErr.message);
+        }
+      }
+
+      await localFallback.setClientAssignments(clientId, uniqueIds);
+      return uniqueIds;
+    },
+
+    async listAllReminders(): Promise<ClientReminder[]> {
+      const localFallback = createLocalStorageDataService();
+      const { data, error } = await supabase
+        .from('reminders')
+        .select(
+          'id, client_id, title, note, remind_at, completed, created_by, created_by_name, created_at, updated_at',
+        )
+        .order('remind_at', { ascending: true });
+
+      if (error) {
+        return localFallback.listAllReminders();
+      }
+
+      return ((data ?? []) as Array<{
+        id: string;
+        client_id: string;
+        title: string;
+        note: string | null;
+        remind_at: string;
+        completed: boolean;
+        created_by: string | null;
+        created_by_name: string | null;
+        created_at: string;
+        updated_at: string;
+      }>).map((row) => ({
+        id: row.id,
+        clientId: row.client_id,
+        title: row.title,
+        note: row.note ?? '',
+        remindAt: row.remind_at,
+        completed: Boolean(row.completed),
+        createdBy: row.created_by,
+        createdByName: row.created_by_name,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }));
+    },
+
+    async createReminder(
+      clientId: string,
+      input: ClientReminderInput,
+    ): Promise<ClientReminder> {
+      const title = input.title.trim();
+      if (!title) {
+        throw new Error('Reminder title is required.');
+      }
+      if (!input.remindAt || Number.isNaN(Date.parse(input.remindAt))) {
+        throw new Error('A valid reminder date and time are required.');
+      }
+
+      const localFallback = createLocalStorageDataService();
+      localFallback.setCurrentUser?.(activeUser);
+
+      const userId = await getActiveUserId();
+      const { data, error } = await supabase
+        .from('reminders')
+        .insert({
+          client_id: clientId,
+          title,
+          note: input.note.trim(),
+          remind_at: new Date(input.remindAt).toISOString(),
+          completed: false,
+          created_by: userId,
+          created_by_name: activeUser?.fullName ?? null,
+        })
+        .select(
+          'id, client_id, title, note, remind_at, completed, created_by, created_by_name, created_at, updated_at',
+        )
+        .single();
+
+      if (error || !data) {
+        const msg = (error?.message ?? '').toLowerCase();
+        if (
+          error?.code === '42P01' ||
+          error?.code === 'PGRST205' ||
+          msg.includes('reminders')
+        ) {
+          return localFallback.createReminder(clientId, input);
+        }
+        throw new Error(error?.message ?? 'Unable to create reminder.');
+      }
+
+      const row = data as {
+        id: string;
+        client_id: string;
+        title: string;
+        note: string | null;
+        remind_at: string;
+        completed: boolean;
+        created_by: string | null;
+        created_by_name: string | null;
+        created_at: string;
+        updated_at: string;
+      };
+
+      return {
+        id: row.id,
+        clientId: row.client_id,
+        title: row.title,
+        note: row.note ?? '',
+        remindAt: row.remind_at,
+        completed: Boolean(row.completed),
+        createdBy: row.created_by,
+        createdByName: row.created_by_name,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      };
+    },
+
+    async updateReminder(
+      id: string,
+      patch: Partial<
+        Pick<ClientReminder, 'title' | 'note' | 'remindAt' | 'completed'>
+      >,
+    ): Promise<ClientReminder> {
+      const localFallback = createLocalStorageDataService();
+      const updatePayload: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (patch.title !== undefined) updatePayload.title = patch.title.trim();
+      if (patch.note !== undefined) updatePayload.note = patch.note.trim();
+      if (patch.remindAt !== undefined) {
+        updatePayload.remind_at = new Date(patch.remindAt).toISOString();
+      }
+      if (patch.completed !== undefined) {
+        updatePayload.completed = patch.completed;
+      }
+
+      const { data, error } = await supabase
+        .from('reminders')
+        .update(updatePayload)
+        .eq('id', id)
+        .select(
+          'id, client_id, title, note, remind_at, completed, created_by, created_by_name, created_at, updated_at',
+        )
+        .single();
+
+      if (error || !data) {
+        const msg = (error?.message ?? '').toLowerCase();
+        if (
+          error?.code === '42P01' ||
+          error?.code === 'PGRST205' ||
+          msg.includes('reminders')
+        ) {
+          return localFallback.updateReminder(id, patch);
+        }
+        throw new Error(error?.message ?? 'Unable to update reminder.');
+      }
+
+      const row = data as {
+        id: string;
+        client_id: string;
+        title: string;
+        note: string | null;
+        remind_at: string;
+        completed: boolean;
+        created_by: string | null;
+        created_by_name: string | null;
+        created_at: string;
+        updated_at: string;
+      };
+
+      return {
+        id: row.id,
+        clientId: row.client_id,
+        title: row.title,
+        note: row.note ?? '',
+        remindAt: row.remind_at,
+        completed: Boolean(row.completed),
+        createdBy: row.created_by,
+        createdByName: row.created_by_name,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      };
+    },
+
+    async deleteReminder(id: string): Promise<void> {
+      const localFallback = createLocalStorageDataService();
+      const { error } = await supabase.from('reminders').delete().eq('id', id);
+      if (error) {
+        const msg = error.message.toLowerCase();
+        if (
+          error.code === '42P01' ||
+          error.code === 'PGRST205' ||
+          msg.includes('reminders')
+        ) {
+          await localFallback.deleteReminder(id);
+          return;
+        }
+        throw new Error(error.message);
+      }
+    },
+
     subscribeToChanges(handlers: RealtimeSubscriptionHandlers): () => void {
       const channel = supabase
         .channel('folio-workspace-realtime')
@@ -1025,6 +1532,64 @@ export function createSupabaseDataService(
                 handlers.onDocumentChange(eventType, doc);
               },
             );
+          },
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'workspace_settings' },
+          (payload) => {
+            const row = payload.new as { company_name?: string } | null;
+            if (row && typeof row.company_name === 'string') {
+              handlers.onWorkspaceSettingsChange?.({
+                companyName: row.company_name.trim(),
+              });
+            }
+          },
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'client_assignments' },
+          () => {
+            handlers.onAssignmentsChange?.();
+          },
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'reminders' },
+          (payload) => {
+            const eventType = payload.eventType as RealtimeEventType;
+            if (eventType === 'DELETE') {
+              const deletedId = (payload.old as { id?: string } | null)?.id;
+              handlers.onReminderChange?.('DELETE', null, deletedId);
+              return;
+            }
+            const row = payload.new as {
+              id?: string;
+              client_id?: string;
+              title?: string;
+              note?: string | null;
+              remind_at?: string;
+              completed?: boolean;
+              created_by?: string | null;
+              created_by_name?: string | null;
+              created_at?: string;
+              updated_at?: string;
+            } | null;
+            if (!row?.id || !row.client_id || !row.title || !row.remind_at) {
+              return;
+            }
+            handlers.onReminderChange?.(eventType, {
+              id: row.id,
+              clientId: row.client_id,
+              title: row.title,
+              note: row.note ?? '',
+              remindAt: row.remind_at,
+              completed: Boolean(row.completed),
+              createdBy: row.created_by ?? null,
+              createdByName: row.created_by_name ?? null,
+              createdAt: row.created_at ?? new Date().toISOString(),
+              updatedAt: row.updated_at ?? new Date().toISOString(),
+            });
           },
         )
         .subscribe();

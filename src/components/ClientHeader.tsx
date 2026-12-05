@@ -1,5 +1,5 @@
-import { Pencil } from 'lucide-react';
-import type { Client, WorkspaceTab } from '../types/crm';
+import { Pencil, Users } from 'lucide-react';
+import type { Client, UserProfile, WorkspaceTab } from '../types/crm';
 import { formatAuditStamp } from '../utils/supabaseMappers';
 import { StatusBadge } from './StatusBadge';
 
@@ -8,8 +8,12 @@ interface ClientHeaderProps {
   activeTab: WorkspaceTab;
   documentsCount: number;
   notesCount: number;
+  remindersCount: number;
+  assignedMembers: UserProfile[];
+  isAdmin: boolean;
   onTabChange: (tab: WorkspaceTab) => void;
   onEditClient: () => void;
+  onAssignTeam: () => void;
 }
 
 export function ClientHeader({
@@ -17,8 +21,12 @@ export function ClientHeader({
   activeTab,
   documentsCount,
   notesCount,
+  remindersCount,
+  assignedMembers,
+  isAdmin,
   onTabChange,
   onEditClient,
+  onAssignTeam,
 }: ClientHeaderProps) {
   const hasMetadata = Boolean(
     client.industry || client.primaryContactName || client.contactEmail,
@@ -95,30 +103,59 @@ export function ClientHeader({
               </div>
             )}
 
-            {/* Subtle Audit Stamp */}
-            <p
-              data-testid="client-audit-stamp"
-              className="mt-2.5 font-mono text-[11px] tabular-nums text-[#6E7667]"
-            >
-              {formatAuditStamp(client.updatedByName, client.updatedAt)}
-            </p>
+            {/* Assigned Team & Audit Stamp */}
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6E7667]">
+              <p
+                data-testid="client-audit-stamp"
+                className="font-mono text-[11px] tabular-nums"
+              >
+                {formatAuditStamp(client.updatedByName, client.updatedAt)}
+              </p>
+              <span aria-hidden="true" className="text-[#8D985D]">
+                ·
+              </span>
+              <span
+                data-testid="client-assigned-summary"
+                className="text-xs text-[#565E50]"
+              >
+                {assignedMembers.length > 0
+                  ? `Assigned team: ${assignedMembers.map((m) => m.fullName).join(', ')}`
+                  : 'Assigned team: None'}
+              </span>
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onEditClient}
-            className="inline-flex items-center gap-1.5 rounded border border-[#343C2C]/25 bg-white px-3.5 py-2 text-xs font-medium text-[#1F241D] hover:border-[#343C2C] hover:bg-[#F5E9D5]/45 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Pencil className="h-3.5 w-3.5 text-[#5D6B42]" aria-hidden="true" />
-            <span>Edit Client</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={onAssignTeam}
+                className="inline-flex items-center gap-1.5 rounded border border-[#343C2C]/25 bg-white px-3.5 py-2 text-xs font-medium text-[#1F241D] hover:border-[#343C2C] hover:bg-[#F5E9D5]/45 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Users
+                  className="h-3.5 w-3.5 text-[#C65C3B]"
+                  aria-hidden="true"
+                />
+                <span>Assign Team</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onEditClient}
+              className="inline-flex items-center gap-1.5 rounded border border-[#343C2C]/25 bg-white px-3.5 py-2 text-xs font-medium text-[#1F241D] hover:border-[#343C2C] hover:bg-[#F5E9D5]/45 transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Pencil className="h-3.5 w-3.5 text-[#5D6B42]" aria-hidden="true" />
+              <span>Edit Client</span>
+            </button>
+          </div>
         </div>
 
         {/* Workspace Tabs */}
         <div
           role="tablist"
           aria-label="Client workspace sections"
-          className="mt-6 flex items-center gap-6"
+          className="mt-6 flex items-center gap-6 overflow-x-auto"
         >
           <button
             type="button"
@@ -157,8 +194,28 @@ export function ClientHeader({
               {notesCount}
             </span>
           </button>
+
+          <button
+            type="button"
+            role="tab"
+            id="tab-reminders"
+            aria-selected={activeTab === 'reminders'}
+            aria-controls="panel-reminders"
+            onClick={() => onTabChange('reminders')}
+            className={`relative -mb-px flex items-center gap-2 border-b-2 pb-3 text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'reminders'
+                ? 'border-[#C65C3B] text-[#1F241D]'
+                : 'border-transparent text-[#565E50] hover:text-[#1F241D]'
+            }`}
+          >
+            <span>Reminders</span>
+            <span className="font-mono text-xs tabular-nums text-[#6E7667]">
+              {remindersCount}
+            </span>
+          </button>
         </div>
       </div>
     </header>
   );
 }
+

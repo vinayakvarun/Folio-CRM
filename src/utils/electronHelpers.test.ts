@@ -98,3 +98,48 @@ test('sanitizeWindowBounds enforces defaults, minimums, and active display visib
     { width: MIN_WINDOW_WIDTH, height: MIN_WINDOW_HEIGHT, isMaximized: true },
   );
 });
+
+test('themed Blood Orange & Olive NSIS installer assets and splash screen are valid', () => {
+  const fs = require('node:fs') as typeof import('node:fs');
+  const path = require('node:path') as typeof import('node:path');
+  const rootDir = path.resolve(process.cwd());
+
+  const sidebarBmp = fs.readFileSync(
+    path.join(rootDir, 'build', 'installerSidebar.bmp'),
+  );
+  assert.equal(sidebarBmp.toString('ascii', 0, 2), 'BM');
+  assert.equal(sidebarBmp.readInt32LE(18), 164); // NSIS sidebar width
+  assert.equal(sidebarBmp.readInt32LE(22), 314); // NSIS sidebar height
+  assert.equal(sidebarBmp.readUInt16LE(28), 24); // 24-bit uncompressed BMP
+
+  const headerBmp = fs.readFileSync(
+    path.join(rootDir, 'build', 'installerHeader.bmp'),
+  );
+  assert.equal(headerBmp.toString('ascii', 0, 2), 'BM');
+  assert.equal(headerBmp.readInt32LE(18), 150); // NSIS header width
+  assert.equal(headerBmp.readInt32LE(22), 57); // NSIS header height
+  assert.equal(headerBmp.readUInt16LE(28), 24);
+
+  const iconIco = fs.readFileSync(path.join(rootDir, 'build', 'icon.ico'));
+  assert.equal(iconIco.readUInt16LE(0), 0); // Reserved = 0
+  assert.equal(iconIco.readUInt16LE(2), 1); // Type 1 = ICO
+  assert.equal(iconIco.readUInt16LE(4), 4); // 4 multi-res icon frames (256, 64, 48, 32)
+  assert.equal(iconIco.readUInt8(6), 0); // 256px width
+  assert.equal(iconIco.readUInt8(7), 0); // 256px height
+
+  const nsh = fs.readFileSync(
+    path.join(rootDir, 'build', 'installer.nsh'),
+    'utf8',
+  );
+  assert.equal(nsh.includes('Welcome to Folio'), true);
+  assert.equal(nsh.includes('Folio is Ready'), true);
+
+  const splashHtml = fs.readFileSync(
+    path.join(rootDir, 'electron', 'splash.html'),
+    'utf8',
+  );
+  assert.equal(splashHtml.includes('Preparing your desktop workspace'), true);
+  assert.equal(splashHtml.includes('#343c2c'), true);
+  assert.equal(splashHtml.includes('#c65c3b'), true);
+});
+

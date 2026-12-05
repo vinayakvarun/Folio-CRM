@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { getSupabaseEnvReason } from '../services/supabaseClient';
+import { FolioLogo } from './FolioLogo';
 
 const ENV_SNIPPET = `VITE_SUPABASE_URL=https://your-project-ref.supabase.co
 VITE_SUPABASE_ANON_KEY=your-supabase-anon-public-key`;
@@ -28,9 +29,12 @@ export function SupabaseSetupScreen() {
       {/* Deep Olive Architectural Sidebar Column */}
       <aside className="flex flex-col justify-between border-b border-[#262C20] bg-[#343C2C] px-8 py-10 text-[#FAF9F5] lg:w-[380px] lg:shrink-0 lg:border-r lg:border-b-0 lg:px-10 lg:py-12">
         <div>
-          <span className="font-[var(--font-display)] text-lg font-semibold tracking-tight text-[#FAF9F5]">
-            Folio
-          </span>
+          <div className="flex items-center gap-2.5">
+            <FolioLogo size={32} />
+            <span className="font-[var(--font-display)] text-lg font-semibold tracking-tight text-[#FAF9F5]">
+              Folio
+            </span>
+          </div>
           <h1 className="mt-8 text-2xl font-semibold leading-snug tracking-tight text-[#FAF9F5] [text-wrap:balance]">
             Connect Supabase to launch your team workspace
           </h1>

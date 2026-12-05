@@ -29,12 +29,62 @@ const {
  * Leave empty ('') — or omit FOLIO_APP_URL — to load the bundled local
  * `dist/index.html` build directly inside the desktop window.
  */
-const APP_URL = process.env.FOLIO_APP_URL || '';
+const APP_URL =
+  process.env.FOLIO_APP_URL || 'https://folio-crm-alpha.vercel.app';
 
 const LOCAL_INDEX_PATH = path.join(__dirname, '..', 'dist', 'index.html');
+const SPLASH_HTML_PATH = path.join(__dirname, 'splash.html');
+const ICON_PATH = path.join(__dirname, '..', 'build', 'icon.ico');
 const WINDOW_STATE_FILE = 'window-state.json';
 
 let mainWindow = null;
+let splashWindow = null;
+
+function getWindowIconPath() {
+  return fs.existsSync(ICON_PATH) ? ICON_PATH : undefined;
+}
+
+function createSplashWindow() {
+  if (!fs.existsSync(SPLASH_HTML_PATH)) return null;
+
+  const splash = new BrowserWindow({
+    width: 480,
+    height: 290,
+    frame: false,
+    resizable: false,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    center: true,
+    show: false,
+    skipTaskbar: true,
+    backgroundColor: '#343C2C',
+    icon: getWindowIconPath(),
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  splash.once('ready-to-show', () => {
+    if (!splash.isDestroyed()) {
+      splash.show();
+    }
+  });
+
+  void splash.loadFile(SPLASH_HTML_PATH);
+  return splash;
+}
+
+function closeSplashWindow() {
+  if (splashWindow && !splashWindow.isDestroyed()) {
+    splashWindow.close();
+  }
+  splashWindow = null;
+}
 
 function getWindowStatePath() {
   return path.join(app.getPath('userData'), WINDOW_STATE_FILE);
@@ -156,6 +206,8 @@ function buildApplicationMenu() {
 function createMainWindow() {
   const initialState = loadWindowState();
   const target = resolveAppTarget(APP_URL, LOCAL_INDEX_PATH);
+  const splashStartedAt = Date.now();
+  splashWindow = createSplashWindow();
 
   const win = new BrowserWindow({
     x: initialState.x,
@@ -166,6 +218,7 @@ function createMainWindow() {
     minHeight: MIN_WINDOW_HEIGHT,
     title: 'Folio — Client CRM & Knowledgebase',
     backgroundColor: '#343C2C',
+    icon: getWindowIconPath(),
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -178,13 +231,28 @@ function createMainWindow() {
     },
   });
 
-  if (initialState.isMaximized) {
-    win.maximize();
-  }
+  let revealedMain = false;
+  const revealMainWindow = () => {
+    if (revealedMain || win.isDestroyed()) return;
+    revealedMain = true;
+    const elapsed = Date.now() - splashStartedAt;
+    const minSplashDurationMs = 950;
+    const remainingDelay = Math.max(0, minSplashDurationMs - elapsed);
 
-  win.once('ready-to-show', () => {
-    win.show();
-  });
+    setTimeout(() => {
+      if (!win.isDestroyed()) {
+        if (initialState.isMaximized) {
+          win.maximize();
+        }
+        win.show();
+        win.focus();
+      }
+      closeSplashWindow();
+    }, remainingDelay);
+  };
+
+  win.once('ready-to-show', revealMainWindow);
+  win.webContents.once('did-finish-load', revealMainWindow);
 
   // Persist window geometry on move/resize (debounced) and close
   let persistTimer = null;

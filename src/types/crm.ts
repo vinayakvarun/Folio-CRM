@@ -10,7 +10,7 @@ export type DocumentCategory =
 
 export type DocumentStatus = 'Draft' | 'In Review' | 'Final';
 
-export type WorkspaceTab = 'documents' | 'notes';
+export type WorkspaceTab = 'documents' | 'notes' | 'reminders';
 
 export type UserRole = 'member' | 'admin';
 
@@ -19,6 +19,29 @@ export interface UserProfile {
   fullName: string;
   email: string;
   role: UserRole;
+}
+
+export interface WorkspaceSettings {
+  companyName: string;
+}
+
+export interface ClientReminder {
+  id: string;
+  clientId: string;
+  title: string;
+  note: string;
+  remindAt: string;
+  completed: boolean;
+  createdBy?: string | null;
+  createdByName?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClientReminderInput {
+  title: string;
+  note: string;
+  remindAt: string;
 }
 
 export interface Client {

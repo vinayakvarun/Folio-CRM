@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Check,
   ChevronDown,
   ChevronRight,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Plus,
   Search,
   X,
@@ -15,6 +17,7 @@ import {
   filterClients,
   groupClientsByStatus,
 } from '../utils/crmHelpers';
+import { FolioLogo } from './FolioLogo';
 
 interface SidebarProps {
   clients: Client[];
@@ -24,6 +27,8 @@ interface SidebarProps {
   mobileOpen: boolean;
   isOnline: boolean;
   currentUser: UserProfile | null;
+  companyName: string;
+  onUpdateCompanyName: (name: string) => Promise<void>;
   onSearchChange: (query: string) => void;
   onSelectClient: (clientId: string) => void;
   onAddClient: () => void;
@@ -47,6 +52,8 @@ export function Sidebar({
   mobileOpen,
   isOnline,
   currentUser,
+  companyName,
+  onUpdateCompanyName,
   onSearchChange,
   onSelectClient,
   onAddClient,
@@ -61,6 +68,34 @@ export function Sidebar({
     Onboarding: false,
     Archived: false,
   });
+
+  const [editingCompany, setEditingCompany] = useState(false);
+  const [companyDraft, setCompanyDraft] = useState(companyName);
+  const [savingCompany, setSavingCompany] = useState(false);
+  const companyInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setCompanyDraft(companyName);
+  }, [companyName]);
+
+  useEffect(() => {
+    if (editingCompany) {
+      companyInputRef.current?.focus();
+      companyInputRef.current?.select();
+    }
+  }, [editingCompany]);
+
+  const handleSaveCompany = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    if (savingCompany) return;
+    setSavingCompany(true);
+    try {
+      await onUpdateCompanyName(companyDraft.trim());
+      setEditingCompany(false);
+    } finally {
+      setSavingCompany(false);
+    }
+  };
 
   const filtered = filterClients(clients, searchQuery);
   const grouped = groupClientsByStatus(filtered);
@@ -87,31 +122,111 @@ export function Sidebar({
 
   const renderExpandedContent = (isMobileDrawer: boolean) => (
     <div className="flex h-full flex-col bg-[#343C2C] text-[#FAF9F5]">
-      {/* Compact Workspace Header */}
-      <div className="flex h-14 items-center justify-between border-b border-[#46503B] px-4 shrink-0">
-        <span className="font-[var(--font-display)] text-[15px] font-semibold tracking-tight text-[#FAF9F5] whitespace-nowrap">
-          Folio
-        </span>
-        {isMobileDrawer ? (
-          <button
-            type="button"
-            onClick={onCloseMobile}
-            aria-label="Close navigation menu"
-            className="flex h-8 w-8 items-center justify-center rounded text-[#C7CEBD] hover:bg-[#414B37] hover:text-[#FAF9F5] transition-colors duration-150 cursor-pointer"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            aria-label="Collapse sidebar"
-            title="Collapse sidebar"
-            className="flex h-8 w-8 items-center justify-center rounded text-[#C7CEBD] hover:bg-[#414B37] hover:text-[#FAF9F5] transition-colors duration-150 cursor-pointer"
-          >
-            <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
-          </button>
-        )}
+      {/* Workspace Header: Bold Company Name above Folio & Isometric Sliced Orange Logo */}
+      <div className="border-b border-[#46503B] px-4 py-3 shrink-0">
+        {/* Bold Company Name Row directly above Folio */}
+        <div className="mb-1.5">
+          {editingCompany ? (
+            <form
+              onSubmit={(event) => void handleSaveCompany(event)}
+              className="flex items-center gap-1"
+            >
+              <input
+                ref={companyInputRef}
+                type="text"
+                value={companyDraft}
+                maxLength={80}
+                onChange={(event) => setCompanyDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    setCompanyDraft(companyName);
+                    setEditingCompany(false);
+                  }
+                }}
+                placeholder="Company name..."
+                aria-label="Company name"
+                className="min-w-0 flex-1 rounded border border-[#C65C3B] bg-[#262C20] px-2 py-1 text-xs font-bold text-[#FAF9F5] placeholder:font-normal placeholder:text-[#9AA38C] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={savingCompany}
+                aria-label="Save company name"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-[#C65C3B] text-white hover:bg-[#E88A5B] transition-colors cursor-pointer"
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCompanyDraft(companyName);
+                  setEditingCompany(false);
+                }}
+                aria-label="Cancel editing company name"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#C7CEBD] hover:bg-[#414B37] hover:text-[#FAF9F5] transition-colors cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </form>
+          ) : companyName ? (
+            <div className="group flex items-center justify-between gap-1.5">
+              <span
+                data-testid="sidebar-company-name"
+                title={companyName}
+                className="truncate font-[var(--font-display)] text-[14px] font-bold leading-tight tracking-tight text-[#FAF9F5]"
+              >
+                {companyName}
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditingCompany(true)}
+                aria-label="Edit company name"
+                title="Edit company name"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#A9B29B] hover:bg-[#414B37] hover:text-[#FAF9F5] transition-colors cursor-pointer"
+              >
+                <Pencil className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setEditingCompany(true)}
+              className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-[#E88A5B] hover:bg-[#414B37] hover:text-[#F5E9D5] transition-colors cursor-pointer"
+            >
+              <Plus className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>Add company name</span>
+            </button>
+          )}
+        </div>
+
+        {/* Folio Isometric Orange Brand Row */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <FolioLogo size={24} className="shrink-0" />
+            <span className="font-[var(--font-display)] text-[14px] font-semibold tracking-tight text-[#E5E7DF] whitespace-nowrap">
+              Folio
+            </span>
+          </div>
+          {isMobileDrawer ? (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Close navigation menu"
+              className="flex h-8 w-8 items-center justify-center rounded text-[#C7CEBD] hover:bg-[#414B37] hover:text-[#FAF9F5] transition-colors duration-150 cursor-pointer"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
+              className="flex h-8 w-8 items-center justify-center rounded text-[#C7CEBD] hover:bg-[#414B37] hover:text-[#FAF9F5] transition-colors duration-150 cursor-pointer"
+            >
+              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Primary Action & Live Filter */}
@@ -322,6 +437,13 @@ export function Sidebar({
       >
         {collapsed ? (
           <div className="flex h-full flex-col items-center bg-[#343C2C] py-3">
+            <div
+              title={companyName ? `${companyName} · Folio` : 'Folio'}
+              className="mb-2 flex h-8 w-8 items-center justify-center"
+            >
+              <FolioLogo size={24} />
+            </div>
+
             <button
               type="button"
               onClick={onToggleCollapse}
