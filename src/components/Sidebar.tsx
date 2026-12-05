@@ -122,10 +122,9 @@ export function Sidebar({
 
   const renderExpandedContent = (isMobileDrawer: boolean) => (
     <div className="flex h-full flex-col bg-[#343C2C] text-[#FAF9F5]">
-      {/* Workspace Header: Bold Company Name above Folio & Isometric Sliced Orange Logo */}
-      <div className="border-b border-[#46503B] px-4 py-3 shrink-0">
-        {/* Bold Company Name Row directly above Folio */}
-        <div className="mb-1.5">
+      {/* Workspace Header: Bold Editable Company Name + Sidebar Collapse */}
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#46503B] px-4">
+        <div className="min-w-0 flex-1">
           {editingCompany ? (
             <form
               onSubmit={(event) => void handleSaveCompany(event)}
@@ -168,11 +167,11 @@ export function Sidebar({
               </button>
             </form>
           ) : companyName ? (
-            <div className="group flex items-center justify-between gap-1.5">
+            <div className="group flex items-center gap-1.5 min-w-0">
               <span
                 data-testid="sidebar-company-name"
                 title={companyName}
-                className="truncate font-[var(--font-display)] text-[14px] font-bold leading-tight tracking-tight text-[#FAF9F5]"
+                className="truncate font-[var(--font-display)] text-[15px] font-bold leading-tight tracking-tight text-[#FAF9F5]"
               >
                 {companyName}
               </span>
@@ -190,43 +189,34 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => setEditingCompany(true)}
-              className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-[#E88A5B] hover:bg-[#414B37] hover:text-[#F5E9D5] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 rounded px-1 py-1 text-xs font-medium text-[#E88A5B] hover:bg-[#414B37] hover:text-[#F5E9D5] transition-colors whitespace-nowrap cursor-pointer"
             >
-              <Plus className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Add company name</span>
             </button>
           )}
         </div>
 
-        {/* Folio Isometric Orange Brand Row */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <FolioLogo size={24} className="shrink-0" />
-            <span className="font-[var(--font-display)] text-[14px] font-semibold tracking-tight text-[#E5E7DF] whitespace-nowrap">
-              Folio
-            </span>
-          </div>
-          {isMobileDrawer ? (
-            <button
-              type="button"
-              onClick={onCloseMobile}
-              aria-label="Close navigation menu"
-              className="flex h-8 w-8 items-center justify-center rounded text-[#C7CEBD] hover:bg-[#414B37] hover:text-[#FAF9F5] transition-colors duration-150 cursor-pointer"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onToggleCollapse}
-              aria-label="Collapse sidebar"
-              title="Collapse sidebar"
-              className="flex h-8 w-8 items-center justify-center rounded text-[#C7CEBD] hover:bg-[#414B37] hover:text-[#FAF9F5] transition-colors duration-150 cursor-pointer"
-            >
-              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )}
-        </div>
+        {isMobileDrawer ? (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close navigation menu"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-[#C7CEBD] hover:bg-[#414B37] hover:text-[#FAF9F5] transition-colors duration-150 cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label="Collapse sidebar"
+            title="Collapse sidebar"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded text-[#C7CEBD] hover:bg-[#414B37] hover:text-[#FAF9F5] transition-colors duration-150 cursor-pointer"
+          >
+            <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       {/* Primary Action & Live Filter */}
