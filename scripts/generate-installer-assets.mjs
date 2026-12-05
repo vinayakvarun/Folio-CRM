@@ -535,27 +535,48 @@ function createFolioIco() {
 
 /**
  * Modern, high-craft NSIS installer script with editorial copy and smooth finish flow.
+ * Uses properly escaped $\r$\n line breaks and !ifdef/!undef guards so makensis never fails.
  */
 function createCustomNsisScript() {
-  return `; Folio — Modern Blood Orange & Olive Custom NSIS Installer
-!macro customHeader
-  BrandingText "Folio Desktop  •  Client CRM & Knowledgebase"
+  const nl = '$\\r$\\n';
+  const safeDefine = (name, value) =>
+    [
+      `  !ifdef ${name}`,
+      `    !undef ${name}`,
+      `  !endif`,
+      value !== undefined ? `  !define ${name} "${value}"` : `  !define ${name}`,
+    ].join('\n');
 
-  !define MUI_WELCOMEPAGE_TITLE "Welcome to Folio"
-  !define MUI_WELCOMEPAGE_TITLE_3LINES
-  !define MUI_WELCOMEPAGE_TEXT "Set up your focused desktop workspace for client directories, collaborative documents, team notes, and smart reminders.$\r$\n$\r$\nOnce installed, Folio stays automatically synced with your latest live updates—no manual reinstalls required.$\r$\n$\r$\nClick Next to begin."
-
-  !define MUI_DIRECTORYPAGE_TEXT_TOP "Choose where Folio should be installed on your computer. Your team data remains safely synced in the cloud."
-
-  !define MUI_FINISHPAGE_TITLE "Folio is Ready"
-  !define MUI_FINISHPAGE_TEXT "Folio has been installed on your computer with Desktop and Start Menu shortcuts.$\r$\n$\r$\nClick Finish to launch your workspace right away."
-  !define MUI_FINISHPAGE_RUN_TEXT "Launch Folio Desktop now"
-!macroend
-
-!macro customInit
-  ; Clean, zero-clutter install initialization
-!macroend
-`;
+  return [
+    '; Folio - Modern Blood Orange & Olive Custom NSIS Installer',
+    '!macro customHeader',
+    '  BrandingText "Folio Desktop  |  Client CRM & Knowledgebase"',
+    '',
+    safeDefine('MUI_WELCOMEPAGE_TITLE', 'Welcome to Folio'),
+    safeDefine('MUI_WELCOMEPAGE_TITLE_3LINES'),
+    safeDefine(
+      'MUI_WELCOMEPAGE_TEXT',
+      `Set up your focused desktop workspace for client directories, collaborative documents, team notes, and smart reminders.${nl}${nl}Once installed, Folio stays automatically synced with your latest live updates.${nl}${nl}Click Next to begin.`,
+    ),
+    '',
+    safeDefine(
+      'MUI_DIRECTORYPAGE_TEXT_TOP',
+      'Choose where Folio should be installed on your computer. Your team data remains safely synced in the cloud.',
+    ),
+    '',
+    safeDefine('MUI_FINISHPAGE_TITLE', 'Folio is Ready'),
+    safeDefine(
+      'MUI_FINISHPAGE_TEXT',
+      `Folio has been installed on your computer with Desktop and Start Menu shortcuts.${nl}${nl}Click Finish to launch your workspace right away.`,
+    ),
+    safeDefine('MUI_FINISHPAGE_RUN_TEXT', 'Launch Folio Desktop now'),
+    '!macroend',
+    '',
+    '!macro customInit',
+    '  ; Clean, zero-clutter install initialization',
+    '!macroend',
+    '',
+  ].join('\n');
 }
 
 export function generateInstallerAssets() {

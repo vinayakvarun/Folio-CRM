@@ -133,6 +133,16 @@ test('themed Blood Orange & Olive NSIS installer assets and splash screen are va
   );
   assert.equal(nsh.includes('Welcome to Folio'), true);
   assert.equal(nsh.includes('Folio is Ready'), true);
+  assert.equal(nsh.includes('$\\r$\\n'), true);
+  assert.equal(/[^\x09\x0a\x20-\x7e]/.test(nsh), false);
+  for (const line of nsh.split('\n')) {
+    const quoteCount = (line.match(/"/g) ?? []).length;
+    assert.equal(
+      quoteCount % 2,
+      0,
+      `Unbalanced quotes in installer.nsh line: ${line}`,
+    );
+  }
 
   const splashHtml = fs.readFileSync(
     path.join(rootDir, 'electron', 'splash.html'),
