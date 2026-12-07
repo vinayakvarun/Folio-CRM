@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Menu, Plus, Search } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router';
 import { AuthScreen } from './components/AuthScreen';
@@ -42,7 +42,11 @@ import {
   buildRootPath,
   parseWorkspaceRoute,
 } from './utils/hashRoutes';
-import { playReminderJingle, primeJingleAudio } from './utils/jinglePlayer';
+import {
+  primeJingleAudio,
+  startReminderJingleLoop,
+  stopReminderJingleLoop,
+} from './utils/jinglePlayer';
 import {
   computeSnoozeIso,
   findDueRemindersForUser,
@@ -209,7 +213,6 @@ export default function App() {
   const [acknowledgedReminderIds, setAcknowledgedReminderIds] = useState<
     Set<string>
   >(() => new Set());
-  const chimedReminderIdsRef = useRef<Set<string>>(new Set());
 
   // Load each member's personal Clock Space whenever the signed-in user changes
   useEffect(() => {
@@ -379,20 +382,18 @@ export default function App() {
     ],
   );
 
-  // Play the jingle automatically whenever a newly due reminder arrives for this assigned user
+  // Play the jingle continuously on loop while any assigned due reminder awaits acknowledgement
+  const hasDueAlerts = dueAlerts.length > 0;
   useEffect(() => {
-    if (dueAlerts.length === 0) return;
-    let shouldPlay = false;
-    for (const alert of dueAlerts) {
-      if (!chimedReminderIdsRef.current.has(alert.reminder.id)) {
-        chimedReminderIdsRef.current.add(alert.reminder.id);
-        shouldPlay = true;
-      }
+    if (hasDueAlerts) {
+      startReminderJingleLoop();
+    } else {
+      stopReminderJingleLoop();
     }
-    if (shouldPlay) {
-      playReminderJingle();
-    }
-  }, [dueAlerts]);
+    return () => {
+      stopReminderJingleLoop();
+    };
+  }, [hasDueAlerts]);
 
   const loadWorkspaceData = useCallback(async () => {
     setWorkspaceBootLoading(true);
@@ -761,10 +762,12 @@ export default function App() {
     reminderId: string,
     completed: boolean,
   ) => {
+    if (completed && dueAlerts.length <= 1) {
+      stopReminderJingleLoop();
+    }
     const updated = await dataService.updateReminder(reminderId, { completed });
     setAllReminders((prev) => mergeRealtimeRecord(prev, 'UPDATE', updated));
     if (!completed) {
-      chimedReminderIdsRef.current.delete(reminderId);
       setAcknowledgedReminderIds((prev) => {
         const next = new Set(prev);
         next.delete(reminderId);
@@ -774,13 +777,15 @@ export default function App() {
   };
 
   const handleSnoozeReminder = async (reminderId: string, minutes: number) => {
+    if (dueAlerts.length <= 1) {
+      stopReminderJingleLoop();
+    }
     const nextIso = computeSnoozeIso(Date.now(), minutes);
     const updated = await dataService.updateReminder(reminderId, {
       remindAt: nextIso,
       completed: false,
     });
     setAllReminders((prev) => mergeRealtimeRecord(prev, 'UPDATE', updated));
-    chimedReminderIdsRef.current.delete(reminderId);
     setAcknowledgedReminderIds((prev) => {
       const next = new Set(prev);
       next.delete(reminderId);
@@ -794,6 +799,9 @@ export default function App() {
   };
 
   const handleDismissReminderPopup = (reminderId: string) => {
+    if (dueAlerts.length <= 1) {
+      stopReminderJingleLoop();
+    }
     setAcknowledgedReminderIds((prev) => {
       const next = new Set(prev);
       next.add(reminderId);

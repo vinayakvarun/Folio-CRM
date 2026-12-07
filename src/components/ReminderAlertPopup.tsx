@@ -1,5 +1,4 @@
 import { BellRing, Check, Clock, ExternalLink, Volume2, X } from 'lucide-react';
-import { playReminderJingle } from '../utils/jinglePlayer';
 import {
   formatReminderDateTime,
   type DueReminderAlert,
@@ -98,17 +97,10 @@ export function ReminderAlertPopup({
           )}
 
           {/* Secondary Utility Row */}
-          <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
-            <button
-              type="button"
-              onClick={() => playReminderJingle()}
-              className="inline-flex items-center gap-1.5 text-[#5D6B42] hover:text-[#343C2C] font-medium cursor-pointer"
-            >
-              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Replay jingle</span>
-            </button>
-            <span aria-hidden="true" className="text-[#D5D2C6]">
-              ·
+          <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[#C65C3B] font-medium">
+              <Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Chime looping</span>
             </span>
             <button
               type="button"
@@ -118,7 +110,7 @@ export function ReminderAlertPopup({
               }}
               className="inline-flex items-center gap-1.5 text-[#5D6B42] hover:text-[#343C2C] font-medium cursor-pointer"
             >
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Open {client.name}</span>
             </button>
           </div>
@@ -148,9 +140,9 @@ export function ReminderAlertPopup({
             <button
               type="button"
               onClick={() => onDismiss(reminder.id)}
-              className="rounded border border-[#D5D2C6] bg-white px-3 py-1.5 text-xs font-medium text-[#565E50] hover:text-[#1F241D] transition-colors duration-150 whitespace-nowrap cursor-pointer"
+              className="rounded border border-[#D5D2C6] bg-white px-3 py-1.5 text-xs font-medium text-[#343C2C] hover:border-[#343C2C] hover:text-[#1F241D] transition-colors duration-150 whitespace-nowrap cursor-pointer"
             >
-              Dismiss
+              Acknowledge
             </button>
             <button
               type="button"

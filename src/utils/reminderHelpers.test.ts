@@ -13,6 +13,7 @@ import {
   createLocalStorageDataService,
   createMemoryStorage,
 } from '../services/dataService';
+import { createJingleLoopController } from './jinglePlayer';
 import type { Client, ClientReminder } from '../types/crm';
 
 const SAMPLE_CLIENT: Client = {
@@ -225,4 +226,56 @@ test('local dataService enforces admin-only client assignments, company name per
 
   const allAssignments = await service.listAllClientAssignments();
   assert.deepEqual(allAssignments[client.id], ['member-1', 'admin-1']);
+});
+
+test('createJingleLoopController plays immediately, loops continuously, and stops cleanly on acknowledgement', () => {
+  let playCount = 0;
+  let stopCount = 0;
+  const timerState: { cb: (() => void) | null; cleared: boolean } = {
+    cb: null,
+    cleared: false,
+  };
+
+  const controller = createJingleLoopController({
+    playOnce: () => {
+      playCount += 1;
+    },
+    stopAudio: () => {
+      stopCount += 1;
+    },
+    intervalMs: 2800,
+    timers: {
+      setInterval: (fn) => {
+        timerState.cb = fn;
+        return 42 as unknown as ReturnType<typeof setInterval>;
+      },
+      clearInterval: () => {
+        timerState.cleared = true;
+        timerState.cb = null;
+      },
+    },
+  });
+
+  assert.equal(controller.isActive(), false);
+
+  // Starting plays once immediately and schedules repeating interval
+  controller.start();
+  assert.equal(controller.isActive(), true);
+  assert.equal(playCount, 1);
+  assert.ok(timerState.cb);
+
+  // Duplicate start() while already looping is a no-op
+  controller.start();
+  assert.equal(playCount, 1);
+
+  // Each loop tick replays the jingle continuously
+  timerState.cb();
+  timerState.cb();
+  assert.equal(playCount, 3);
+
+  // Stopping clears the loop and silences active audio immediately
+  controller.stop();
+  assert.equal(controller.isActive(), false);
+  assert.equal(timerState.cleared, true);
+  assert.equal(stopCount, 1);
 });
