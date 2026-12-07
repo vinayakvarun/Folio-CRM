@@ -3,7 +3,7 @@ import Image from '@tiptap/extension-image';
 import Placeholder from '@tiptap/extension-placeholder';
 import TaskItem from '@tiptap/extension-task-item';
 import TaskList from '@tiptap/extension-task-list';
-import { EditorContent, useEditor } from '@tiptap/react';
+import { EditorContent, Mark, mergeAttributes, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import {
   ArrowLeft,
@@ -49,10 +49,74 @@ import {
   downloadMarkdownFile,
   sanitizeExportFilename,
 } from '../utils/documentExport';
+import {
+  HIGHLIGHT_PALETTE,
+  getHighlightPreset,
+  getNextHighlightColor,
+  resolveHighlightColorFromElement,
+  type HighlightColorKey,
+} from '../utils/editorHighlight';
 import { stripHtmlToText } from '../utils/globalSearch';
 import { formatAuditStamp, sanitizeImageSrc } from '../utils/supabaseMappers';
 import { DeleteDocumentModal } from './DeleteDocumentModal';
 import { ImageLightbox } from './ImageLightbox';
+
+const SWATCH_CLASS_BY_COLOR: Record<HighlightColorKey, string> = {
+  yellow: 'bg-[#FEF08A] border-[#EAB308]/80',
+  orange: 'bg-[#FED7AA] border-[#EA8C42]/80',
+  blue: 'bg-[#DBEAFE] border-[#60A5FA]/80',
+};
+
+const PastelHighlight = Mark.create({
+  name: 'pastelHighlight',
+  inclusive: false,
+
+  addAttributes() {
+    return {
+      color: {
+        default: 'yellow',
+        parseHTML: (element) =>
+          resolveHighlightColorFromElement(
+            element.getAttribute('data-highlight'),
+            element.style.backgroundColor,
+          ) ?? 'yellow',
+        renderHTML: (attributes) => {
+          const preset = getHighlightPreset(attributes.color);
+          if (!preset) return {};
+          return {
+            'data-highlight': preset.id,
+            style: `background-color: ${preset.background}`,
+          };
+        },
+      },
+    };
+  },
+
+  parseHTML() {
+    return [
+      {
+        tag: 'mark[data-highlight]',
+      },
+      {
+        tag: 'mark',
+        getAttrs: (node) => {
+          if (typeof HTMLElement === 'undefined' || !(node instanceof HTMLElement)) {
+            return false;
+          }
+          const resolved = resolveHighlightColorFromElement(
+            node.getAttribute('data-highlight'),
+            node.style.backgroundColor,
+          );
+          return resolved ? { color: resolved } : false;
+        },
+      },
+    ];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ['mark', mergeAttributes(HTMLAttributes), 0];
+  },
+});
 
 const PersistedImage = Image.extend({
   addAttributes() {
@@ -325,6 +389,7 @@ export function DocumentEditor({
       TaskItem.configure({
         nested: true,
       }),
+      PastelHighlight,
       Placeholder.configure({
         placeholder:
           'Write here, paste an image with Ctrl+V, or drag and drop images into the sheet...',
@@ -583,6 +648,31 @@ export function DocumentEditor({
     });
   };
 
+  const rawHighlightColor = editor?.isActive('pastelHighlight')
+    ? editor.getAttributes('pastelHighlight').color
+    : null;
+  const activeHighlightColor: HighlightColorKey | null =
+    getHighlightPreset(rawHighlightColor)?.id ?? null;
+  const hasActiveHighlight = editor?.isActive('pastelHighlight') ?? false;
+
+  const handleToggleHighlight = (color: HighlightColorKey) => {
+    if (!editor) return;
+    const nextColor = getNextHighlightColor(activeHighlightColor, color);
+    if (nextColor) {
+      editor
+        .chain()
+        .focus()
+        .setMark('pastelHighlight', { color: nextColor })
+        .run();
+    } else {
+      editor.chain().focus().unsetMark('pastelHighlight').run();
+    }
+  };
+
+  const handleClearHighlight = () => {
+    editor?.chain().focus().unsetMark('pastelHighlight').run();
+  };
+
   const toolbarBtnClass = (active: boolean) =>
     `flex h-8 min-w-8 items-center justify-center rounded px-2 text-xs font-medium transition-colors duration-150 cursor-pointer ${
       active
@@ -824,6 +914,55 @@ export function DocumentEditor({
             >
               <Italic className="h-4 w-4" aria-hidden="true" />
             </button>
+
+            <div className="mx-1 h-4 w-px bg-[#E2E0D6]" aria-hidden="true" />
+
+            {/* Simple 3-color pastel text highlight controls */}
+            <div
+              role="group"
+              aria-label="Text highlight colors"
+              className="flex items-center gap-0.5"
+            >
+              {HIGHLIGHT_PALETTE.map((swatch) => {
+                const isActive = activeHighlightColor === swatch.id;
+                return (
+                  <button
+                    key={swatch.id}
+                    type="button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => handleToggleHighlight(swatch.id)}
+                    aria-label={swatch.ariaLabel}
+                    aria-pressed={isActive}
+                    title={`${swatch.ariaLabel}${isActive ? ' (click to remove)' : ''}`}
+                    className={`flex h-8 w-8 items-center justify-center rounded transition-colors duration-150 cursor-pointer ${
+                      isActive
+                        ? 'bg-[#F5E9D5] ring-1 ring-[#343C2C]'
+                        : 'hover:bg-[#F5E9D5]/75'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`block h-4 w-4 rounded-sm border transition-transform duration-150 ${
+                        SWATCH_CLASS_BY_COLOR[swatch.id]
+                      } ${isActive ? 'scale-105 ring-1 ring-[#343C2C]/60' : ''}`}
+                    />
+                  </button>
+                );
+              })}
+
+              {hasActiveHighlight && (
+                <button
+                  type="button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={handleClearHighlight}
+                  aria-label="Remove highlight"
+                  title="Remove highlight"
+                  className="flex h-8 w-7 items-center justify-center rounded text-[#565E50] hover:bg-[#F5E9D5] hover:text-[#1F241D] transition-colors duration-150 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
 
             <div className="mx-1 h-4 w-px bg-[#E2E0D6]" aria-hidden="true" />
 

@@ -236,6 +236,26 @@
   outline-offset: 2px;
 }
 
+.folio-editor mark[data-highlight] {
+  color: #1F241D;
+  padding: 0.06em 0.24em;
+  border-radius: 0.2rem;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.folio-editor mark[data-highlight="yellow"] {
+  background-color: #FEF08A;
+}
+
+.folio-editor mark[data-highlight="orange"] {
+  background-color: #FED7AA;
+}
+
+.folio-editor mark[data-highlight="blue"] {
+  background-color: #DBEAFE;
+}
+
 .folio-editor p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Plus, Search, X } from 'lucide-react';
 import type { ClientDocument } from '../types/crm';
 import { filterDocuments, formatShortDate } from '../utils/crmHelpers';
+import { shouldOpenDocumentFromRowClick } from '../utils/editorHighlight';
 import { DeleteDocumentModal } from './DeleteDocumentModal';
 import { StatusBadge } from './StatusBadge';
 
@@ -154,13 +155,33 @@ export function DocumentsTab({
                   {visibleDocuments.map((doc) => (
                     <tr
                       key={doc.id}
-                      className="hover:bg-[#F5E9D5]/40 transition-colors duration-150"
+                      data-testid={`document-row-${doc.id}`}
+                      onClick={(event) => {
+                        const target = event.target as HTMLElement | null;
+                        const clickedInteractiveChild = Boolean(
+                          target?.closest('button, a, input, select, textarea'),
+                        );
+                        const selectedText =
+                          window.getSelection?.()?.toString() ?? '';
+                        if (
+                          shouldOpenDocumentFromRowClick({
+                            clickedInteractiveChild,
+                            selectedText,
+                          })
+                        ) {
+                          onOpenDocument(doc.id);
+                        }
+                      }}
+                      className="group cursor-pointer hover:bg-[#F5E9D5]/55 transition-colors duration-150"
                     >
                       <td className="px-4 py-3 align-top">
                         <button
                           type="button"
-                          onClick={() => onOpenDocument(doc.id)}
-                          className="text-left font-medium text-[#1F241D] hover:text-[#C65C3B] transition-colors duration-150 cursor-pointer"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpenDocument(doc.id);
+                          }}
+                          className="text-left font-medium text-[#1F241D] group-hover:text-[#C65C3B] hover:text-[#C65C3B] transition-colors duration-150 cursor-pointer"
                         >
                           {doc.title}
                         </button>
@@ -195,7 +216,10 @@ export function DocumentsTab({
                         <div className="inline-flex items-center gap-3 text-xs">
                           <button
                             type="button"
-                            onClick={() => onOpenDocument(doc.id)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onOpenDocument(doc.id);
+                            }}
                             aria-label={`Open document ${doc.title}`}
                             className="font-medium text-[#5D6B42] hover:text-[#343C2C] cursor-pointer"
                           >
@@ -203,7 +227,10 @@ export function DocumentsTab({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setPendingDeleteDoc(doc)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setPendingDeleteDoc(doc);
+                            }}
                             aria-label={`Delete document ${doc.title}`}
                             className="font-medium text-[#8E3B21] hover:text-[#C65C3B] cursor-pointer"
                           >
