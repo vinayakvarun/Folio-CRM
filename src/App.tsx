@@ -33,9 +33,20 @@ import type {
   ClientNote,
   ClientReminder,
   ClientReminderInput,
+  DocumentCategory,
   UserProfile,
   WorkspaceTab,
 } from './types/crm';
+import {
+  getDefaultDocumentPrefs,
+  loadMemberDocumentPrefs,
+  removeDocumentFromPrefs,
+  sanitizeDocumentPrefs,
+  saveMemberDocumentPrefs,
+  toggleFavoriteDocument,
+  togglePinnedDocument,
+  type DocumentOrganizationPrefs,
+} from './utils/documentOrganization';
 import {
   buildClientPath,
   buildDocumentPath,
@@ -211,21 +222,29 @@ export default function App() {
     getDefaultClockSpace(),
   );
 
+  // Per-member document organization preferences (pinned & favorite documents)
+  const [documentPrefs, setDocumentPrefs] =
+    useState<DocumentOrganizationPrefs>(() => getDefaultDocumentPrefs());
+
   // Reminder clock & per-session acknowledgement tracking
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [acknowledgedReminderIds, setAcknowledgedReminderIds] = useState<
     Set<string>
   >(() => new Set());
 
-  // Load each member's personal Clock Space whenever the signed-in user changes
+  // Load each member's personal Clock Space & document prefs whenever the signed-in user changes
   useEffect(() => {
     if (!currentUser) {
       setMemberClocks(getDefaultClockSpace());
+      setDocumentPrefs(getDefaultDocumentPrefs());
       return;
     }
 
     const localClocks = loadMemberClockSpace(currentUser.id);
     setMemberClocks(localClocks);
+
+    const localDocPrefs = loadMemberDocumentPrefs(currentUser.id);
+    setDocumentPrefs(localDocPrefs);
 
     if (!supabaseReady) return;
     let active = true;
@@ -236,6 +255,14 @@ export default function App() {
         sanitizeClockSpace(remoteRaw),
       );
       setMemberClocks(synced);
+    });
+    void authService.getUserDocumentPrefs().then((remoteRaw) => {
+      if (!active || !remoteRaw) return;
+      const synced = saveMemberDocumentPrefs(
+        currentUser.id,
+        sanitizeDocumentPrefs(remoteRaw),
+      );
+      setDocumentPrefs(synced);
     });
     return () => {
       active = false;
@@ -793,6 +820,7 @@ export default function App() {
 
     await dataService.deleteDocument(documentId);
     setAllDocuments((prev) => prev.filter((doc) => doc.id !== documentId));
+    persistDocumentPrefs(removeDocumentFromPrefs(documentPrefs, documentId));
     if (activeDocumentId === documentId && selectedClientId) {
       void navigate(buildClientPath(selectedClientId, 'documents'), {
         replace: true,
@@ -896,6 +924,45 @@ export default function App() {
 
   const handleRemoveWorldClock = (timeZone: string) => {
     persistMemberClocks(removeClockFromSpace(memberClocks, timeZone));
+  };
+
+  const persistDocumentPrefs = (nextPrefs: DocumentOrganizationPrefs) => {
+    const saved = saveMemberDocumentPrefs(currentUser.id, nextPrefs);
+    setDocumentPrefs(saved);
+    if (supabaseReady) {
+      void authService.saveUserDocumentPrefs(saved);
+    }
+  };
+
+  const handleTogglePinDocument = (documentId: string) => {
+    persistDocumentPrefs(togglePinnedDocument(documentPrefs, documentId));
+  };
+
+  const handleToggleFavoriteDocument = (documentId: string) => {
+    persistDocumentPrefs(toggleFavoriteDocument(documentPrefs, documentId));
+  };
+
+  const handleChangeDocumentCategory = async (
+    doc: ClientDocument,
+    nextCategory: DocumentCategory,
+  ) => {
+    setAppError(null);
+    try {
+      await handlePersistDocument(doc.id, {
+        title: doc.title,
+        category: nextCategory,
+        status: doc.status,
+        summary: doc.summary,
+        tags: doc.tags,
+        content: doc.content,
+      });
+    } catch (err) {
+      setAppError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to update document category.',
+      );
+    }
   };
 
   const handleResetWorldClocks = () => {
@@ -1089,10 +1156,15 @@ export default function App() {
                   clientName={selectedClient.name}
                   documents={clientDocuments}
                   loading={false}
+                  pinnedIds={documentPrefs.pinnedIds}
+                  favoriteIds={documentPrefs.favoriteIds}
                   onNewDocument={() => void handleCreateNewDocument()}
                   onOpenDocument={(docId) =>
                     void navigate(buildDocumentPath(selectedClient.id, docId))
                   }
+                  onChangeDocumentCategory={handleChangeDocumentCategory}
+                  onTogglePinDocument={handleTogglePinDocument}
+                  onToggleFavoriteDocument={handleToggleFavoriteDocument}
                   onDeleteDocument={handleDeleteDocument}
                 />
               ) : activeTab === 'notes' ? (
