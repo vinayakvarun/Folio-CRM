@@ -606,6 +606,8 @@ export function DocumentEditor({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
         setExportMenuOpen(false);
       }
     };

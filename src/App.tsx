@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Menu, Plus, Search } from 'lucide-react';
+import { Menu, Plus, RefreshCw, Search } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router';
 import { AuthScreen } from './components/AuthScreen';
 import { ClientHeader } from './components/ClientHeader';
@@ -41,6 +41,8 @@ import {
   buildDocumentPath,
   buildRootPath,
   parseWorkspaceRoute,
+  resolveEscapeBackAction,
+  shouldHandleEscapeBack,
 } from './utils/hashRoutes';
 import {
   primeJingleAudio,
@@ -198,6 +200,7 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [assignTeamModalOpen, setAssignTeamModalOpen] = useState(false);
+  const [refreshingApp, setRefreshingApp] = useState(false);
 
   const [clientModal, setClientModal] = useState<ClientModalState>({
     open: false,
@@ -563,6 +566,76 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, [workspaceReady, currentUser]);
 
+  // Global Esc shortcut: close mobile drawer if open, otherwise go one page back
+  // when no modal, popover, reminder alert, or dropdown menu is active
+  useEffect(() => {
+    if (!workspaceReady || !currentUser) return;
+
+    const handleEscapeBack = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+
+      if (mobileMenuOpen) {
+        event.preventDefault();
+        setMobileMenuOpen(false);
+        return;
+      }
+
+      const hasDomOverlay = Boolean(
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [role="menu"]',
+        ),
+      );
+      const hasOpenOverlay =
+        commandPaletteOpen ||
+        clientModal.open ||
+        assignTeamModalOpen ||
+        hasDueAlerts ||
+        hasDomOverlay;
+
+      const targetEl = event.target as HTMLElement | null;
+      const isInsideRichEditor = Boolean(targetEl?.closest('.folio-editor'));
+
+      if (
+        !shouldHandleEscapeBack({
+          key: event.key,
+          defaultPrevented: isInsideRichEditor ? false : event.defaultPrevented,
+          isComposing: event.isComposing,
+          hasModifierKey:
+            event.altKey || event.ctrlKey || event.metaKey || event.shiftKey,
+          hasOpenOverlay,
+        })
+      ) {
+        return;
+      }
+
+      const historyState = window.history.state as { idx?: unknown } | null;
+      const historyIndex =
+        typeof historyState?.idx === 'number' ? historyState.idx : 0;
+      const action = resolveEscapeBackAction(route, historyIndex);
+
+      if (action.type === 'history-back') {
+        event.preventDefault();
+        void navigate(-1);
+      } else if (action.type === 'navigate') {
+        event.preventDefault();
+        void navigate(action.path);
+      }
+    };
+
+    window.addEventListener('keydown', handleEscapeBack);
+    return () => window.removeEventListener('keydown', handleEscapeBack);
+  }, [
+    workspaceReady,
+    currentUser,
+    mobileMenuOpen,
+    commandPaletteOpen,
+    clientModal.open,
+    assignTeamModalOpen,
+    hasDueAlerts,
+    route,
+    navigate,
+  ]);
+
   // Gate 1: Clear Setup Instruction Screen if Supabase env vars are missing
   if (!workspaceReady) {
     return <SupabaseSetupScreen />;
@@ -839,6 +912,21 @@ export default function App() {
     void navigate(buildDocumentPath(clientId, documentId));
   };
 
+  const handleRefreshForUpdates = () => {
+    if (refreshingApp) return;
+    setRefreshingApp(true);
+
+    // Revalidate the root HTML document against the server cache so freshly
+    // deployed GitHub/Vercel updates load immediately without restarting the app.
+    const revalidate = fetch(window.location.pathname || '/', {
+      cache: 'reload',
+    }).catch(() => undefined);
+
+    void revalidate.finally(() => {
+      window.location.reload();
+    });
+  };
+
   return (
     <div className="print-document-shell flex h-screen w-full flex-col overflow-hidden bg-[#FAF9F5] text-[#1F241D] md:flex-row">
       {/* Mobile Top Bar (48px) */}
@@ -875,6 +963,19 @@ export default function App() {
             className="flex h-8 w-8 items-center justify-center rounded border border-[#46503B] bg-[#2B3224] text-[#E5E7DF] hover:bg-[#414B37] cursor-pointer"
           >
             <Search className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={handleRefreshForUpdates}
+            disabled={refreshingApp}
+            aria-label="Check for updates and refresh"
+            title="Check for updates & refresh page"
+            className="flex h-8 w-8 items-center justify-center rounded border border-[#46503B] bg-[#2B3224] text-[#E5E7DF] hover:bg-[#414B37] disabled:opacity-70 cursor-pointer"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshingApp ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
           </button>
           <button
             type="button"
@@ -917,10 +1018,12 @@ export default function App() {
           nowMs={nowMs}
           memberName={currentUser.fullName}
           clocks={memberClocks}
+          isRefreshing={refreshingApp}
           onAddClock={handleAddWorldClock}
           onRemoveClock={handleRemoveWorldClock}
           onResetClocks={handleResetWorldClocks}
           onOpenSearch={() => setCommandPaletteOpen(true)}
+          onRefreshApp={handleRefreshForUpdates}
           onExitDocument={() => {
             if (selectedClientId) {
               void navigate(buildClientPath(selectedClientId, 'documents'));

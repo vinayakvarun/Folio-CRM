@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react';
+import { RefreshCw, Search } from 'lucide-react';
 import type { Client, ClientDocument, WorkspaceTab } from '../types/crm';
 import type { WorldClockCity } from '../utils/worldClockHelpers';
 import { WorldClockSpace } from './WorldClockSpace';
@@ -10,10 +10,12 @@ interface WorkspaceTopBarProps {
   nowMs: number;
   memberName?: string;
   clocks: WorldClockCity[];
+  isRefreshing: boolean;
   onAddClock: (city: WorldClockCity) => void;
   onRemoveClock: (timeZone: string) => void;
   onResetClocks: () => void;
   onOpenSearch: () => void;
+  onRefreshApp: () => void;
   onExitDocument: () => void;
 }
 
@@ -24,10 +26,12 @@ export function WorkspaceTopBar({
   nowMs,
   memberName,
   clocks,
+  isRefreshing,
   onAddClock,
   onRemoveClock,
   onResetClocks,
   onOpenSearch,
+  onRefreshApp,
   onExitDocument,
 }: WorkspaceTopBarProps) {
   return (
@@ -84,8 +88,8 @@ export function WorkspaceTopBar({
         )}
       </nav>
 
-      {/* Right Utility Cluster: Personal World Clock Space + Global Search */}
-      <div className="flex shrink-0 items-center gap-3">
+      {/* Right Utility Cluster: Personal World Clock Space + Global Search + Check for Updates */}
+      <div className="flex shrink-0 items-center gap-2.5">
         <WorldClockSpace
           clocks={clocks}
           nowMs={nowMs}
@@ -109,6 +113,20 @@ export function WorkspaceTopBar({
           <kbd className="rounded border border-[#E2E0D6] bg-[#FAF9F5] px-1.5 py-0.5 font-mono text-[10px] text-[#565E50]">
             Ctrl K
           </kbd>
+        </button>
+
+        <button
+          type="button"
+          onClick={onRefreshApp}
+          disabled={isRefreshing}
+          aria-label="Check for updates and refresh"
+          title="Check for updates & refresh page"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-[#D5D2C6] bg-white text-[#5D6B42] hover:border-[#343C2C] hover:bg-[#F5E9D5]/60 hover:text-[#1F241D] disabled:opacity-70 transition-colors duration-150 cursor-pointer"
+        >
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
+            aria-hidden="true"
+          />
         </button>
       </div>
     </div>

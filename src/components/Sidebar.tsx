@@ -138,6 +138,8 @@ export function Sidebar({
                 onChange={(event) => setCompanyDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
                     setCompanyDraft(companyName);
                     setEditingCompany(false);
                   }

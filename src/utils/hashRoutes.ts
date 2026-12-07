@@ -91,3 +91,54 @@ export function parseWorkspaceRoute(pathname: string): ParsedWorkspaceRoute {
     documentId: null,
   };
 }
+
+export type EscapeBackAction =
+  | { type: 'history-back' }
+  | { type: 'navigate'; path: string }
+  | { type: 'none' };
+
+export interface EscapeKeyContext {
+  key: string;
+  defaultPrevented: boolean;
+  isComposing: boolean;
+  hasModifierKey: boolean;
+  hasOpenOverlay: boolean;
+}
+
+/**
+ * Returns true only when an unmodified Escape press should trigger page-back
+ * navigation (never while a modal, popover, dropdown menu, or IME is active).
+ */
+export function shouldHandleEscapeBack(context: EscapeKeyContext): boolean {
+  if (context.key !== 'Escape') return false;
+  if (context.defaultPrevented) return false;
+  if (context.isComposing) return false;
+  if (context.hasModifierKey) return false;
+  if (context.hasOpenOverlay) return false;
+  return true;
+}
+
+/**
+ * Resolves what "one page back" should do for the current route and React Router
+ * history index. Uses real in-app history when available, falls back to the
+ * logical parent page on direct deep links, and never navigates out of the app.
+ */
+export function resolveEscapeBackAction(
+  route: ParsedWorkspaceRoute,
+  historyIndex: number,
+): EscapeBackAction {
+  if (Number.isFinite(historyIndex) && historyIndex > 0) {
+    return { type: 'history-back' };
+  }
+
+  if (route.clientId) {
+    if (route.documentId || route.tab !== 'documents') {
+      return {
+        type: 'navigate',
+        path: buildClientPath(route.clientId, 'documents'),
+      };
+    }
+  }
+
+  return { type: 'none' };
+}
